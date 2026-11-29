@@ -84,3 +84,5 @@
 .lifeline-map .route-x { font-size:22px; font-weight:500; line-height:1; }
 .route-result.folded { padding:10px 12px; }
 .route-result.folded .route-danger,.route-result.folded .warning { margin:8px 0 0; }
+
+.journey-marker span{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#005da8;color:#fff;border:2px solid white;font-weight:800;box-shadow:0 1px 5px #0005}.journey-finish span{background:#177767}.route-legend{font-size:13px;font-weight:600}

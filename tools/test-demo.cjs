@@ -57,7 +57,7 @@ async function api(endpoint, data, token) {
   assert.match(await ussd('3'), /Find help near you[\s\S]*3\. English/);
   assert.match(await ussd('3*1'), /Wetin you need\?/);
   assert.match(await ussd('3*1*2*Otukpo market'), /^END Water wey near pass: /);
-  assert.match(await ussd('3*3*1'), /Select resource type/);
+  assert.match(await ussd('3*3*1'), /What do you need/);
   assert.match(await ussd('1*3*near Igumale please'), /^END Nearest MEDICAL: /);
   assert.match(await ussd('1*1*Lagos'), /^END Place not recognised\. Try a town such as Otukpo/);
   assert.match(await ussd('1*1*o'), /^END Place not recognised/);
@@ -79,7 +79,7 @@ async function api(endpoint, data, token) {
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
   await until(page, async () => Boolean(await (await caches.open('lifeline-offline-map')).match('/map/idoma-20261125.pmtiles')));
-  // Location should not have been requested automatically.
+  // Coarse automatic GPS is ignored; manual correction remains available.
   await page.screenshot({ path: path.join(__dirname, 'artifacts/map-home.png') });
   assert.equal(await page.locator('.location-notice').count(), 0);
   await page.getByRole('button', { name: 'Use my location', exact: true }).click();

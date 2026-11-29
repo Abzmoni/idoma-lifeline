@@ -7,6 +7,16 @@ const path = require('path');
 const fs = require('fs');
 const db = require('./db');
 const { seedDatabase } = require('./seed');
+const { selection: phoneSelection } = require('./phone-menu');
+const smsMenus = new Map();
+async function numberedFind(inputs, lang = 'en') {
+  const choice = phoneSelection(inputs, lang);
+  if (choice.screen) return { ...choice, reply: choice.screen, done: false };
+  const records = await db.getResources({ type: choice.type, status: 'verified' });
+  const nearest = records.map(r => ({ ...r, distance: db.getDistance(choice.place.lat, choice.place.lng, r.lat, r.lng) })).sort((a,b) => a.distance-b.distance)[0];
+  const reply = nearest ? `${lang === 'pcm' ? 'Help wey near pass' : 'Nearest ' + choice.type.toUpperCase()}: ${nearest.name} (${nearest.distance.toFixed(1)}km straight-line). ${phoneAvailability(nearest, lang)}${nearest.contact_phone ? ' ' + nearest.contact_phone : ''}` : `No ${choice.type} listed near ${choice.place.name}.`;
+  return { ...choice, reply, done: true };
+}
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -386,7 +396,17 @@ app.post('/api/sms/inbound', async (req, res) => {
     const typeMatch = cleanText.match(/^(WATER|SHELTER|MEDICAL|FOOD)\s+(.+)$/i);
     const reportMatch = cleanText.match(/^REPORT\s+(shelter|water|medical|food|safe_zone|hazard),?\s+([^,]+),\s*(.+)$/i);
 
-    if (nearMatch) {
+    if (/^\d+$/.test(cleanText)) {
+      const now = Date.now();
+      for (const [phone, entry] of smsMenus) if (now - entry.at > 10 * 60000) smsMenus.delete(phone);
+      const previous = smsMenus.get(from);
+      const inputs = previous ? [...previous.path.map(String), cleanText] : [];
+      const result = await numberedFind(inputs);
+      parsedCommand = 'NUMBERED_FIND';
+      replyText = result.reply + (result.done ? '\n0. Find more help' : '');
+      if (result.done) smsMenus.delete(from);
+      else { if (smsMenus.size >= 1000) smsMenus.delete(smsMenus.keys().next().value); smsMenus.set(from, {path:result.path, at:now}); }
+    } else if (nearMatch) {
       parsedCommand = 'NEAR';
       const placeName = nearMatch[1];
       const coords = geocodeLandmark(placeName);
@@ -452,7 +472,7 @@ app.post('/api/sms/inbound', async (req, res) => {
         replyText = `Place not recognised: ${placeName}. Report not saved. Try a town such as ${LANDMARK_EXAMPLES}.`;
       }
     } else {
-      replyText = `Unknown command. Use: NEAR <place>, WATER <place>, SHELTER <place>, or REPORT <type> <desc>, <place>`;
+      replyText = 'Reply 0 to find help using numbered choices. You can also use WATER <place> or REPORT <type> <description>, <place>.';
     }
 
     // Log the transaction
@@ -503,7 +523,10 @@ app.post('/api/sms/ussd', async (req, res) => {
     if (parts.length === 0) {
       response = `CON ${say('main')}`;
     } else if (parts[0] === '1') {
-      if (parts.length === 1) {
+      if (parts.slice(1).every(p => /^\d+$/.test(p))) {
+        const result = await numberedFind(parts.slice(1), lang);
+        response = `${result.done ? 'END' : 'CON'} ${result.reply}`;
+      } else if (parts.length === 1) {
         response = `CON ${say('findType')}`;
       } else if (parts.length === 2) {
         response = `CON ${say('landmark')}`;

@@ -5,7 +5,7 @@ import { addBaseMap, saveOfflineMap, offlineMapState, onOfflineMapChange, MAP_BY
 import { api, syncOfflineReports, getDataStatus, getCachedResources, connectionUsable, isServerReachable } from '../api';
 import db from '../db';
 import { locate, quickLocate, lastKnownLocation, locationPermission, accuracyLabel, ageParts, usableFix, inServiceArea, kmFromOtukpo, PRECISE_LOCATION_METERS } from '../location';
-import { distanceKm, suggestedRoute, bestRoute, saveRoute, hasSavedRoute, compassPoint } from '../routing';
+import { distanceKm, suggestedRoute, bestRoute, saveRoute, hasSavedRoute, compassPoint, hazardRadiusKm } from '../routing';
 import '../map.css';
 import MapIcon, { iconMarkup } from '../components/MapIcon';
 import Signal from '../components/Signal';
@@ -127,9 +127,10 @@ export default function MapPage() {
 
   useEffect(() => {
     markers.current.clearLayers();
-    resources.filter(r => (!filter || r.type === filter) && r.name.toLowerCase().includes(search.toLowerCase())).forEach(resource => {
+    resources.filter(r => (!filter || r.type === filter || r.type === 'hazard') && r.name.toLowerCase().includes(search.toLowerCase())).forEach(resource => {
       const [, , color] = TYPES.find(t => t[0] === resource.type) || TYPES[0];
       const label = translate('type.' + resource.type);
+      if (resource.type === 'hazard') L.circle([resource.lat, resource.lng], {radius:hazardRadiusKm(resource)*1000, color:'#b73333', weight:1, fillOpacity:0.12, interactive:false}).addTo(markers.current);
       const icon = L.divIcon({ className: 'resource-pin', html: `<span style="background:${color}">${iconMarkup(resource.type)}</span><i style="border-top-color:${color}"></i>`, iconSize: [36, 44], iconAnchor: [18, 44] });
       L.marker([resource.lat, resource.lng], { icon, title: `${label}: ${resource.name}` })
         .on('click', () => { setSelected(resource); setList(false); setPlanning(false); })
@@ -228,6 +229,9 @@ export default function MapPage() {
     const color = result.remaining ? '#b73333' : '#005da8';
     const line = L.polyline(result.points.map(p => [p.lat, p.lng]), result.kind === 'straight'
       ? { color, weight: 5, dashArray: '1 12', lineCap: 'round' } : { color, weight: 5 }).addTo(routeLayer.current);
+    L.marker([from.lat, from.lng], {icon:L.divIcon({className:'journey-marker',html:'<span>A</span>',iconSize:[28,28],iconAnchor:[14,14]})}).bindTooltip('Start here', {permanent:true,direction:'top'}).addTo(routeLayer.current);
+    const finish = result.points[result.points.length-1];
+    L.marker([finish.lat, finish.lng], {icon:L.divIcon({className:'journey-marker journey-finish',html:'<span>B</span>',iconSize:[28,28],iconAnchor:[14,14]})}).bindTooltip('Destination', {permanent:true,direction:'top'}).addTo(routeLayer.current);
     // A saved route may start a short walk away: show that first stretch as a dotted line.
     if (result.kind === 'saved' && result.gapKm > 0.05) L.polyline([[from.lat, from.lng], [result.points[0].lat, result.points[0].lng]], { color, weight: 4, dashArray: '1 10', lineCap: 'round' }).addTo(routeLayer.current);
     map.current.fitBounds(line.getBounds().extend([from.lat, from.lng]), { paddingTopLeft: [50, 50], paddingBottomRight: [50, isPhone() ? 150 : 50], maxZoom: 16 });
@@ -240,12 +244,23 @@ export default function MapPage() {
       const hazards = resources.filter(r => r.type === 'hazard' && r.status === 'verified');
       const result = await bestRoute(from, destination, key, hazards, { online: !offline && connectionUsable(), wait: isServerReachable() ? 8000 : 3000 });
       if (requestId !== routeRequest.current) return;
-      Object.assign(result, { startLabel: from.label, endLabel: destination.label || destination.name, phone: destination.contact_phone, guessed: from.guessed, far: from.far });
+      Object.assign(result, { startLabel: from.label, endLabel: destination.label || destination.name, phone: destination.contact_phone, from, destination, destinationKey:key, hazardRevision: JSON.stringify(hazards.map(h => [h.id,h.lat,h.lng,h.hazard_radius_m])), guessed: from.guessed, far: from.far });
       setRoute(result); setRouteOpen(!isPhone()); setPlanning(false); setSelected(null); setList(false);
       drawRoute(result, from);
+      setNotice(previous => previous === 'Hazard information changed. Updating your route.' ? '' : previous);
     } catch (error) { if (requestId === routeRequest.current) setRouteError(error.message); }
     finally { if (requestId === routeRequest.current) setRouting(false); }
   };
+  useEffect(() => {
+    if (!route?.from) return;
+    const revision = JSON.stringify(resources.filter(r => r.type === 'hazard' && r.status === 'verified').map(h => [h.id,h.lat,h.lng,h.hazard_radius_m]));
+    if (revision !== route.hazardRevision) {
+      setNotice('Hazard information changed. Updating your route.');
+      showRoute(route.from, route.destination, route.destinationKey);
+    }
+    // showRoute uses the current resources; the revision prevents repeat routing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resources, route]);
   const youLabel = point => point.manual ? 'Your chosen pin' : point.lastKnown ? t('route.youLast') : t('route.you');
   // Directions straight from a place card: start from wherever the person is, with no form to fill.
   const routeTo = async destination => {
@@ -329,7 +344,7 @@ export default function MapPage() {
           {!routeOpen && <button className="route-x" aria-label={t('route.close')} onClick={clearRoute}>×</button>}</div>
         {!routeOpen && route.remaining > 0 && <p className="route-danger">{t('route.danger', { n: route.remaining })}</p>}
         {!routeOpen && route.far && <p className="warning">{t('route.far')}</p>}
-        {routeOpen && <><p>{t('route.from', { from: route.startLabel, to: route.endLabel })}</p>
+        {routeOpen && <><p className="route-legend">A: Start &rarr; B: Destination. Shaded red areas show reported hazards.</p><p>{t('route.from', { from: route.startLabel, to: route.endLabel })}</p>
         {route.far && <p className="warning">{t('route.far')}</p>}{route.guessed && !route.far && <p className="warning">{t('route.fromGuess')}</p>}
         {route.kind === 'straight' && <p className="route-note">{t('route.straightNote', { dir: t('dir.' + compassPoint(route.bearing)) })}</p>}
         {route.kind === 'saved' && <p className="route-note">{t('route.savedNote', { age: ago(route.createdAt) })}</p>}

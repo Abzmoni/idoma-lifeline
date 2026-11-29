@@ -102,6 +102,14 @@ async function seedDatabase({ reset = false } = {}) {
     console.log(`Seeded ${REPORTS.length} pending reports`);
   }
 
+  // Add once on existing databases too; never reset reports or re-open a reviewed fixture.
+  const demoKey = 'demo-town-road-block-v1';
+  const demoRows = await db.query('SELECT id FROM reports WHERE client_request_id = $1', [demoKey]);
+  if (!demoRows.length) {
+    const hazard = await db.createReport({type:'hazard', name:'DEMO: Town-centre road blockage', description:'SIMULATED road blockage for the pitch, not a real incident. Affected radius: 150 metres. Demo journey: Otukpo town centre to St. Mary\'s Church Hall.', lat:7.193498, lng:8.132285, source:'admin', client_request_id:demoKey});
+    await db.query('UPDATE reports SET hazard_radius_m = $1 WHERE id = $2', [150, hazard.id]);
+  }
+
   return {
     resources: (await db.getResources({ status: 'all' })).length,
     pending_reports: (await db.getReports('pending')).length,

@@ -259,6 +259,10 @@ async function initDb() {
     if (!columns.some(c => c.name === 'public_contact')) await query('ALTER TABLE reports ADD COLUMN public_contact TEXT');
     if (!columns.some(c => c.name === 'client_request_id')) await query('ALTER TABLE reports ADD COLUMN client_request_id TEXT');
   }
+  for (const table of ['reports', 'resources']) {
+    if (isPostgres) await query(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS hazard_radius_m INTEGER`);
+    else { const cols = await query(`PRAGMA table_info(${table})`); if (!cols.some(c => c.name === 'hazard_radius_m')) await query(`ALTER TABLE ${table} ADD COLUMN hazard_radius_m INTEGER`); }
+  }
   await query('CREATE UNIQUE INDEX IF NOT EXISTS reports_client_request_idx ON reports(client_request_id)');
   // Append-only confirmations preserve who checked availability and when.
   await query(`CREATE TABLE IF NOT EXISTS availability_checks (
@@ -345,9 +349,9 @@ module.exports = {
     let paramIndex = 1;
 
     if (isPostgres) {
-      sql = `SELECT id, type, name, description, ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng, status, capacity, contact_phone, source, verified_by, verified_at, created_at, updated_at FROM resources WHERE 1=1`;
+      sql = `SELECT id, type, name, description, hazard_radius_m, ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng, status, capacity, contact_phone, source, verified_by, verified_at, created_at, updated_at FROM resources WHERE 1=1`;
     } else {
-      sql = `SELECT id, type, name, description, lat, lng, status, capacity, contact_phone, source, verified_by, verified_at, created_at, updated_at FROM resources WHERE 1=1`;
+      sql = `SELECT id, type, name, description, hazard_radius_m, lat, lng, status, capacity, contact_phone, source, verified_by, verified_at, created_at, updated_at FROM resources WHERE 1=1`;
     }
 
     if (type) {
@@ -376,9 +380,9 @@ module.exports = {
   async getResourceById(id) {
     let sql = '';
     if (isPostgres) {
-      sql = `SELECT id, type, name, description, ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng, status, capacity, contact_phone, source, verified_by, verified_at, created_at, updated_at FROM resources WHERE id = $1`;
+      sql = `SELECT id, type, name, description, hazard_radius_m, ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng, status, capacity, contact_phone, source, verified_by, verified_at, created_at, updated_at FROM resources WHERE id = $1`;
     } else {
-      sql = `SELECT id, type, name, description, lat, lng, status, capacity, contact_phone, source, verified_by, verified_at, created_at, updated_at FROM resources WHERE id = $1`;
+      sql = `SELECT id, type, name, description, hazard_radius_m, lat, lng, status, capacity, contact_phone, source, verified_by, verified_at, created_at, updated_at FROM resources WHERE id = $1`;
     }
     const rows = await query(sql, [id]);
     return (await withAvailability(rows))[0] || null;
@@ -413,9 +417,9 @@ module.exports = {
     let sql = '';
     const params = [];
     if (isPostgres) {
-      sql = `SELECT id, resource_id, type, name, description, ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng, reporter_contact, public_contact, source, status, reviewed_by, reviewed_at, created_at FROM reports`;
+      sql = `SELECT id, resource_id, type, name, description, hazard_radius_m, ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng, reporter_contact, public_contact, source, status, reviewed_by, reviewed_at, created_at FROM reports`;
     } else {
-      sql = `SELECT id, resource_id, type, name, description, lat, lng, reporter_contact, public_contact, source, status, reviewed_by, reviewed_at, created_at FROM reports`;
+      sql = `SELECT id, resource_id, type, name, description, hazard_radius_m, lat, lng, reporter_contact, public_contact, source, status, reviewed_by, reviewed_at, created_at FROM reports`;
     }
 
     if (status) {
@@ -430,9 +434,9 @@ module.exports = {
   async getReportById(id) {
     let sql = '';
     if (isPostgres) {
-      sql = `SELECT id, resource_id, type, name, description, ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng, reporter_contact, public_contact, source, status, reviewed_by, reviewed_at, created_at FROM reports WHERE id = $1`;
+      sql = `SELECT id, resource_id, type, name, description, hazard_radius_m, ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng, reporter_contact, public_contact, source, status, reviewed_by, reviewed_at, created_at FROM reports WHERE id = $1`;
     } else {
-      sql = `SELECT id, resource_id, type, name, description, lat, lng, reporter_contact, public_contact, source, status, reviewed_by, reviewed_at, created_at FROM reports WHERE id = $1`;
+      sql = `SELECT id, resource_id, type, name, description, hazard_radius_m, lat, lng, reporter_contact, public_contact, source, status, reviewed_by, reviewed_at, created_at FROM reports WHERE id = $1`;
     }
     const rows = await query(sql, [id]);
     return rows[0] || null;
@@ -491,6 +495,7 @@ module.exports = {
       await query(`UPDATE reports SET resource_id = $1 WHERE id = $2`, [resourceId, id]);
     }
 
+    await query('UPDATE resources SET hazard_radius_m = $1 WHERE id = $2', [report.hazard_radius_m || null, resourceId]);
     return this.getResourceById(resourceId);
   },
 
