@@ -1,0 +1,23 @@
+const { chromium }=require('playwright');
+const assert=require('node:assert/strict');
+(async()=>{const browser=await chromium.launch({headless:true,channel:"chrome"});try {
+ const context=await browser.newContext({viewport:{width:390,height:844},geolocation:{latitude:7.19,longitude:8.134,accuracy:25},permissions:['geolocation']});
+ await context.addInitScript(()=>{window.locationCalls=0;const original=navigator.geolocation.getCurrentPosition.bind(navigator.geolocation);navigator.geolocation.getCurrentPosition=(...args)=>{window.locationCalls++;return original(...args)};});
+ const page=await context.newPage();await page.route('**/api/resources**',r=>r.fulfill({json:[]}));
+ await page.goto('http://localhost:4173');await page.waitForFunction(()=>window.locationCalls>0);await page.waitForTimeout(800);
+ await page.getByRole('button',{name:'Directions',exact:true}).click();
+ assert.equal(await page.locator('.route-panel select').first().inputValue(),'location');
+ assert.equal(await page.getByRole('button',{name:'Use this estimate',exact:true}).count(),0);
+ await page.getByRole('button',{name:'Use my location',exact:true}).click();await page.waitForTimeout(800);
+ assert.equal(await page.getByRole('button',{name:'Use this estimate',exact:true}).count(),0);
+ await page.getByRole('button',{name:'Medical',exact:true}).click();
+ await page.getByRole('button').filter({hasText:'Otia Hospital'}).click();
+ assert.equal(await page.getByText('Public directory',{exact:true}).count(),1);
+ assert.equal(await page.getByText('Availability unknown',{exact:true}).count(),0);
+ await page.screenshot({path:'tmp/ease-mobile.png'});
+ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ await page.goto('http://localhost:4173/#/admin/login');await page.getByRole('heading',{name:'Coordinator login'}).waitFor();
+ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ console.log('PASS first visit requests GPS, automatically uses fix, no repeated confirmation, sourced hospital card, mobile layout and login');
+ await context.close();
+}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

@@ -10,7 +10,9 @@ export default function Availability({ resource, compact = false }) {
   if (!supportsAvailability(resource.type)) return null;
   const state = availabilityState(resource, now), check = resource.availability;
   const dateLabel = value => new Date(value).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  if (compact && state === 'unknown') return null;
   if (compact) return <span className={`availability-label ${state}`}>{t('availability.' + state)}</span>;
+  if (state === 'unknown') return <p className="availability-help">{t(resource.contact_phone ? 'availability.callFirst' : 'availability.checkFirst')}</p>;
   return <div className={`availability-card ${state}`}>
     <strong>{t('availability.' + state)}</strong>
     {state === 'open' && check.available_spaces != null && <p>{t('availability.spaces', { n: check.available_spaces })}</p>}
