@@ -1,0 +1,17 @@
+.availability-card { margin: 14px 0; padding: 12px; background: #f3f4f2; border-left: 4px solid #69736b; font-size: 14px; line-height: 1.5; }
+.availability-card p { margin: 6px 0 0; }
+.availability-card.open { border-color: #23734a; background: #edf6ef; }
+.availability-card.full, .availability-card.closed { border-color: #a63426; background: #fff1ec; }
+.availability-card.expired { border-color: #9b6500; background: #fff7df; }
+.availability-label { display: block; font-size: 13px; font-weight: 650; margin-top: 5px; color: #58616a; }
+.availability-label.open { color: #23734a; }
+.availability-label.full, .availability-label.closed { color: #a63426; }
+.availability-label.expired { color: #855600; }
+.availability-editor { margin: 0 0 28px; padding: 18px; border: 1px solid #bfc8be; background: #fafbf8; }
+.availability-editor h2 { font-weight: 700; font-size: 20px; margin-bottom: 8px; }
+.availability-editor > p { font-size: 14px; line-height: 1.6; }
+.availability-editor label { display: block; font-size: 14px; font-weight: 600; margin: 14px 0 6px; }
+.availability-editor button { width: 100%; min-height: 48px; padding: 10px; background: #216343; color: white; font-weight: 650; margin-top: 18px; }
+.availability-editor button:disabled { opacity: .65; }
+/* Keep the primary actions visible while the longer confirmation card scrolls. */
+.resource-details .card-actions { position: sticky; bottom: -1px; z-index: 2; background: white; padding: 12px 0 2px; box-shadow: 0 -8px 12px white; }

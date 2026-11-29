@@ -1,5 +1,7 @@
 # Idoma Lifeline: hackathon readiness review
 
+> Historical review from 25 November. For the 28 November review of the supplied updated investor deck, use [INVESTOR_READINESS.md](INVESTOR_READINESS.md). The commercial estimates below are superseded: overlapping state/LGA market sizing, the 60% margin and the Year 3 break-even claim should not be presented as established findings.
+
 Prepared 25 November 2026 for the Idoma Centenary Hackathon. Project map built with graphify (`graphify-out/GRAPH_REPORT.md`, `graphify-out/graph.html`).
 
 ## 1. What graphify shows

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import L from 'leaflet';
 import { api } from '../api';
+import AvailabilityEditor from '../components/AvailabilityEditor';
 
 export default function ResourceEditPage() {
   const { id } = useParams();
@@ -18,6 +19,7 @@ export default function ResourceEditPage() {
   
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [resource, setResource] = useState(null);
 
   const editMapRef = useRef(null);
   const editMapInstance = useRef(null);
@@ -37,6 +39,7 @@ export default function ResourceEditPage() {
       try {
         setLoading(true);
         const res = await api.getResource(id);
+        setResource(res);
         
         setType(res.type);
         setName(res.name);
@@ -44,7 +47,7 @@ export default function ResourceEditPage() {
         setLat(res.lat);
         setLng(res.lng);
         setStatus(res.status);
-        setCapacity(res.capacity || '');
+        setCapacity(res.capacity ?? '');
         setContactPhone(res.contact_phone || '');
         setLoading(false);
 
@@ -121,7 +124,7 @@ export default function ResourceEditPage() {
         lat: parseFloat(lat),
         lng: parseFloat(lng),
         status,
-        capacity: capacity ? parseInt(capacity) : null,
+        capacity: capacity === '' ? null : Number(capacity),
         contact_phone: contactPhone
       });
       setSaving(false);
@@ -165,6 +168,7 @@ export default function ResourceEditPage() {
             </span>
           </div>
 
+          {resource && <AvailabilityEditor resource={resource} />}
           <form onSubmit={handleSubmit} className="space-y-6">
             
             {/* Status */}

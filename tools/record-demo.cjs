@@ -7,7 +7,7 @@ const { spawn } = require('node:child_process');
 const { chromium } = require('playwright');
 
 const root = path.resolve(__dirname, '..');
-const outDir = path.join(__dirname, 'artifacts', 'demo-video');
+const outDir = path.join(__dirname, 'artifacts', 'demo-video-' + Date.now());
 const port = 3110, base = `http://127.0.0.1:${port}`;
 const delay = ms => new Promise(r => setTimeout(r, ms));
 
@@ -49,7 +49,6 @@ async function press(locator, ms = 650) {
 const tilesReady = page => page.waitForFunction(() => document.querySelectorAll('.leaflet-tile-loaded').length >= 6, null, { timeout: 20000 }).catch(() => {});
 
 (async () => {
-  fs.rmSync(outDir, { recursive: true, force: true });
   fs.mkdirSync(outDir, { recursive: true });
   const server = spawn(process.execPath, ['backend/server.js'], {
     cwd: root, windowsHide: true, stdio: 'ignore',
@@ -58,6 +57,12 @@ const tilesReady = page => page.waitForFunction(() => document.querySelectorAll(
   let browser;
   try {
     for (let i = 0; i < 60; i++) { try { await fetch(base + '/api/resources'); break; } catch { await delay(250); } }
+    const setupLogin = await (await fetch(base + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone: '+2348012345678', password: '123456' }) })).json();
+    const shelters = await (await fetch(base + '/api/resources?type=shelter')).json();
+    for (const shelter of shelters) await fetch(base + '/api/resources/' + shelter.id + '/availability', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + setupLogin.token },
+      body: JSON.stringify({ state: 'open', available_spaces: 8, method: 'facility_call', valid_hours: 4 })
+    });
     browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true });
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, recordVideo: { dir: outDir, size: { width: 1280, height: 720 } },
       geolocation: { latitude: 7.1935, longitude: 8.1372, accuracy: 12 }, permissions: ['geolocation'] });
@@ -80,14 +85,15 @@ const tilesReady = page => page.waitForFunction(() => document.querySelectorAll(
     await press(page.locator('.resource-row').first());
     await page.locator('.resource-details').waitFor();
     await tilesReady(page);
-    await caption(page, 'Capacity, last-verified time and a direct call button. Reporter phone numbers stay private.', 4200);
+    await caption(page, 'Eight spaces at last confirmation, with a re-check deadline. This is sample data, not a live facility confirmation.', 4800);
+    await caption(page, 'Availability expires even offline. Families are asked to call before travelling; a listing does not reserve a space.', 4200);
 
     // 2. Directions (live road-routing provider)
     await press(page.locator('.resource-details').getByRole('button', { name: 'Directions', exact: true }));
     await page.locator('.route-result').waitFor({ timeout: 20000 });
     await tilesReady(page);
-    await caption(page, 'One tap on Directions: the way from where you are, walking time, and any reported dangers on the route.', 4800);
-    await caption(page, 'Routes are saved on the phone, so directions still work when the network drops.', 3600);
+    await caption(page, 'Directions show a driving route, or a compass bearing if no road route is available. Walking access is not verified.', 4800);
+    await caption(page, 'Road routes saved within 24 hours can be reused offline. A compass bearing is not a walkable path.', 3600);
     await press(page.locator('.route-result').getByRole('button', { name: 'Close route' }));
 
     // 3. Language

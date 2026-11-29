@@ -260,6 +260,13 @@ async function initDb() {
     if (!columns.some(c => c.name === 'client_request_id')) await query('ALTER TABLE reports ADD COLUMN client_request_id TEXT');
   }
   await query('CREATE UNIQUE INDEX IF NOT EXISTS reports_client_request_idx ON reports(client_request_id)');
+  // Append-only confirmations preserve who checked availability and when.
+  await query(`CREATE TABLE IF NOT EXISTS availability_checks (
+    id TEXT PRIMARY KEY, resource_id TEXT NOT NULL, state TEXT NOT NULL,
+    available_spaces INTEGER, method TEXT NOT NULL, confirmed_by TEXT NOT NULL,
+    confirmed_at TEXT NOT NULL, expires_at TEXT NOT NULL
+  )`);
+  await query('CREATE INDEX IF NOT EXISTS availability_resource_idx ON availability_checks(resource_id, confirmed_at)');
   // Remove only contacts copied by the old approval bug, preserving explicitly public contacts.
   await query(`UPDATE resources SET contact_phone = NULL WHERE EXISTS (
     SELECT 1 FROM reports r WHERE r.resource_id = resources.id
@@ -284,6 +291,19 @@ function getDistance(lat1, lon1, lat2, lon2) {
 
 function deg2rad(deg) {
   return deg * (Math.PI / 180);
+}
+
+async function withAvailability(resources) {
+  if (!resources.length) return resources;
+  const checks = await query('SELECT * FROM availability_checks ORDER BY confirmed_at DESC, id DESC');
+  const latest = new Map();
+  for (const check of checks) if (!latest.has(check.resource_id)) latest.set(check.resource_id, check);
+  return resources.map(resource => {
+    const check = latest.get(String(resource.id));
+    if (!check) return { ...resource, availability: null };
+    const { confirmed_by, ...publicCheck } = check;
+    return { ...resource, availability: publicCheck };
+  });
 }
 
 module.exports = {
@@ -347,10 +367,10 @@ module.exports = {
     // Apply bounding box filter if present (minLng,minLat,maxLng,maxLat)
     if (bbox) {
       const [minLng, minLat, maxLng, maxLat] = bbox.split(',').map(Number);
-      return rows.filter(r => r.lng >= minLng && r.lng <= maxLng && r.lat >= minLat && r.lat <= maxLat);
+      return withAvailability(rows.filter(r => r.lng >= minLng && r.lng <= maxLng && r.lat >= minLat && r.lat <= maxLat));
     }
 
-    return rows;
+    return withAvailability(rows);
   },
 
   async getResourceById(id) {
@@ -361,7 +381,16 @@ module.exports = {
       sql = `SELECT id, type, name, description, lat, lng, status, capacity, contact_phone, source, verified_by, verified_at, created_at, updated_at FROM resources WHERE id = $1`;
     }
     const rows = await query(sql, [id]);
-    return rows[0] || null;
+    return (await withAvailability(rows))[0] || null;
+  },
+
+  async confirmAvailability(resourceId, { state, available_spaces, method, valid_hours }, userId) {
+    const now = Date.now();
+    await query(`INSERT INTO availability_checks (id, resource_id, state, available_spaces, method, confirmed_by, confirmed_at, expires_at)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [require('crypto').randomUUID(), resourceId, state, available_spaces, method, String(userId),
+      new Date(now).toISOString(), new Date(now + valid_hours * 3600000).toISOString()]);
+    return this.getResourceById(resourceId);
   },
 
   async createReport({ type, name, description, lat, lng, reporter_contact, public_contact, source, client_request_id }) {

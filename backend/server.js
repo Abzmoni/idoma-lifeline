@@ -145,6 +145,7 @@ function authenticateToken(req, res, next) {
   
   jwt.verify(token, JWT_SECRET, (err, user) => {
     if (err) return res.status(403).json({ error: 'Invalid or expired token' });
+    if (!['admin', 'moderator'].includes(user.role)) return res.status(403).json({ error: 'Coordinator access required' });
     req.user = user;
     next();
   });
@@ -295,6 +296,16 @@ app.post('/api/reports/:id/reject', authenticateToken, async (req, res) => {
 app.put('/api/resources/:id', authenticateToken, async (req, res) => {
   try {
     const { type, name, description, lat, lng, status, capacity, contact_phone } = req.body;
+    if (!['shelter', 'water', 'medical', 'food', 'safe_zone', 'hazard'].includes(type) ||
+        typeof name !== 'string' || !name.trim() || name.length > 180 ||
+        !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 ||
+        !['verified', 'pending', 'flagged', 'archived'].includes(status) ||
+        (capacity != null && (!Number.isInteger(capacity) || capacity < 0 || capacity > 100000)) ||
+        (description != null && (typeof description !== 'string' || description.length > 3000)) ||
+        (contact_phone && (typeof contact_phone !== 'string' || !/^\+?[\d ()-]{5,25}$/.test(contact_phone)))) {
+      return res.status(400).json({ error: 'Please provide a valid type, name, location, status, capacity and phone number.' });
+    }
+    if (!await db.getResourceById(req.params.id)) return res.status(404).json({ error: 'Resource not found' });
     const updated = await db.updateResource(req.params.id, {
       type,
       name,
@@ -302,7 +313,7 @@ app.put('/api/resources/:id', authenticateToken, async (req, res) => {
       lat,
       lng,
       status,
-      capacity: capacity ? parseInt(capacity) : null,
+      capacity: capacity ?? null,
       contact_phone
     });
     res.json({ message: 'Resource updated successfully', resource: updated });
@@ -313,6 +324,28 @@ app.put('/api/resources/:id', authenticateToken, async (req, res) => {
 });
 
 // 9. Get Admin stats
+app.post('/api/resources/:id/availability', authenticateToken, async (req, res) => {
+  try {
+    const resource = await db.getResourceById(req.params.id);
+    if (!resource) return res.status(404).json({ error: 'Resource not found' });
+    if (!['shelter', 'medical', 'water', 'food'].includes(resource.type)) return res.status(400).json({ error: 'Availability applies to shelters, medical care, water and food.' });
+    const { state, available_spaces = null, method, valid_hours } = req.body;
+    if (!['open', 'full', 'closed', 'unknown'].includes(state) ||
+        !['facility_call', 'site_visit', 'unknown'].includes(method) ||
+        ![1, 4, 12, 24].includes(valid_hours) || (state !== 'unknown' && method === 'unknown') ||
+        (available_spaces !== null && (!Number.isInteger(available_spaces) || available_spaces < 0 || available_spaces > 100000 ||
+          !['shelter', 'medical'].includes(resource.type) || (state !== 'open' && !(state === 'full' && available_spaces === 0)) ||
+          (resource.capacity !== null && available_spaces > resource.capacity)))) {
+      return res.status(400).json({ error: 'Choose a valid status, confirmation method, re-check time and available spaces.' });
+    }
+    const updated = await db.confirmAvailability(resource.id, { state, method, valid_hours, available_spaces: state === 'full' ? 0 : available_spaces }, req.user.id);
+    res.json(updated);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Could not save availability confirmation' });
+  }
+});
+
 app.get('/api/admin/stats', authenticateToken, async (req, res) => {
   try {
     const stats = await db.getAdminStats();
@@ -324,6 +357,15 @@ app.get('/api/admin/stats', authenticateToken, async (req, res) => {
 });
 
 // SMS & USSD GATEWAY WEBHOOKS (Africa's Talking Callback)
+function phoneAvailability(resource, lang = 'en') {
+  const check = resource.availability;
+  const state = !check || check.state === 'unknown' ? 'unknown' :
+    !(Date.parse(check.expires_at) > Date.now()) ? 'expired' : check.state;
+  const labels = lang === 'pcm'
+    ? { open: 'Open when dem check', full: 'Full / no space', closed: 'Closed', unknown: 'Availability unknown', expired: 'Need fresh check' }
+    : { open: 'Open at last check', full: 'Full / unavailable', closed: 'Closed', unknown: 'Availability unknown', expired: 'Needs re-check' };
+  return `${labels[state] || labels.unknown}. ${lang === 'pcm' ? 'Call before you go.' : 'Call before travel.'}`;
+}
 
 // 10. SMS Inbound Webhook
 app.post('/api/sms/inbound', async (req, res) => {
@@ -358,7 +400,7 @@ app.post('/api/sms/inbound', async (req, res) => {
         }).sort((a, b) => a.distance - b.distance).slice(0, 3);
 
         if (nearby.length > 0) {
-          replyText = nearby.map((r, i) => `${i+1}. ${r.type.toUpperCase()} - ${r.name} (${r.distance.toFixed(1)}km)`).join('\n');
+          replyText = nearby.map((r, i) => `${i+1}. ${r.type.toUpperCase()} - ${r.name} (${r.distance.toFixed(1)}km straight-line). ${phoneAvailability(r)}`).join('\n');
         } else {
           replyText = `No resources found near ${placeName}`;
         }
@@ -380,7 +422,7 @@ app.post('/api/sms/inbound', async (req, res) => {
 
         if (nearby.length > 0) {
           const nearest = nearby[0];
-          replyText = `Nearest ${typeStr.toUpperCase()}: ${nearest.name} (${nearest.distance.toFixed(1)}km). ${nearest.description || ''}. Contact: ${nearest.contact_phone || 'N/A'}`;
+          replyText = `Nearest ${typeStr.toUpperCase()}: ${nearest.name} (${nearest.distance.toFixed(1)}km straight-line). ${phoneAvailability(nearest)} Contact: ${nearest.contact_phone || 'Unavailable'}`;
         } else {
           replyText = `No ${typeStr.toUpperCase()} found near ${placeName}`;
         }
@@ -477,7 +519,7 @@ app.post('/api/sms/ussd', async (req, res) => {
         const typeLabel = say('type_' + typeStr);
         if (nearby.length > 0) {
           const nearest = nearby[0];
-          response = `END ${say('nearest', { type: typeLabel, name: nearest.name, km: nearest.distance.toFixed(1), desc: nearest.description || '' })}`;
+          response = `END ${say('nearest', { type: typeLabel, name: nearest.name.slice(0, 48), km: nearest.distance.toFixed(1), desc: phoneAvailability(nearest, lang) })}${nearest.contact_phone ? ' ' + nearest.contact_phone : ''}`;
         } else {
           response = `END ${say('none', { type: typeLabel, place: landmark })}`;
         }
