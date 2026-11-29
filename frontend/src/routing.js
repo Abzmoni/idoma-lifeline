@@ -1,4 +1,5 @@
 export const HAZARD_RADIUS_KM = 4.5;
+export const hazardRadiusKm = hazard => Number.isFinite(Number(hazard.hazard_radius_m)) && Number(hazard.hazard_radius_m) >= 50 && Number(hazard.hazard_radius_m) <= 20000 ? Number(hazard.hazard_radius_m) / 1000 : HAZARD_RADIUS_KM;
 export function distanceKm(a, b) {
   const rad = Math.PI / 180;
   const v = Math.sin((b.lat - a.lat) * rad / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin((b.lng - a.lng) * rad / 2) ** 2;
@@ -13,7 +14,7 @@ function segmentDistance(point, start, end) {
   return Math.hypot(p.x - s.x - t * dx, p.y - s.y - t * dy);
 }
 export function routeHazards(route, hazards) {
-  return hazards.filter(h => route.some((p, i) => i > 0 && segmentDistance(h, route[i - 1], p) <= HAZARD_RADIUS_KM));
+  return hazards.filter(h => route.some((p, i) => i > 0 && segmentDistance(h, route[i - 1], p) <= hazardRadiusKm(h)));
 }
 async function road(points) {
   const coords = points.map(p => `${p.lng},${p.lat}`).join(';');
@@ -31,9 +32,10 @@ export async function suggestedRoute(start, end, hazards, fetchRoad = road) {
   if (originalHazards.length) {
     const hazard = originalHazards[0];
     const dx = end.lng - start.lng, dy = end.lat - start.lat, length = Math.hypot(dx, dy) || 1;
-    const alternatives = await Promise.allSettled([1, -1].map(sign => fetchRoad([start, {
-      lat: hazard.lat - sign * dx / length * 0.08,
-      lng: hazard.lng + sign * dy / length * 0.08
+    const offset = hazardRadiusKm(hazard) / 111 * 2;
+    const alternatives = await Promise.allSettled([1, -1, 2, -2].map(sign => fetchRoad([start, {
+      lat: hazard.lat - sign * dx / length * offset,
+      lng: hazard.lng + sign * dy / length * offset
     }, end])));
     const clear = alternatives.filter(r => r.status === 'fulfilled').map(r => r.value)
       .filter(r => routeHazards(r.points, hazards).length === 0).sort((a, b) => a.distance - b.distance);
@@ -44,7 +46,7 @@ export async function suggestedRoute(start, end, hazards, fetchRoad = road) {
   return { ...chosen, remaining: remaining.length, avoided, createdAt: new Date().toISOString(),
     message: remaining.length
       ? `${remaining.length} reported hazard(s) remain near this route. No clear road alternative was found. Do not assume this route is safe.`
-      : 'No currently loaded verified hazards within 4.5 km of this route. Conditions may change; confirm locally before travelling.' };
+      : 'No currently loaded verified hazards inside their affected areas along this route. Conditions may change; confirm locally before travelling.' };
 }
 
 // ---- Offline directions -------------------------------------------------

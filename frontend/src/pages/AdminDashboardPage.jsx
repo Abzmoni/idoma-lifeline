@@ -32,7 +32,7 @@ export default function AdminDashboardPage() {
   const [activeTab, setActiveTab] = useState('queue'); // 'queue', 'simulator', 'logs'
   const [simMode, setSimMode] = useState('sms'); // 'sms' or 'ussd'
   const [simPhone, setSimPhone] = useState('+2348099887766');
-  const [simSmsText, setSimSmsText] = useState('NEAR Otukpo');
+  const [simSmsText, setSimSmsText] = useState('0');
   const [simSmsReply, setSimSmsReply] = useState('');
   
   // USSD session state
@@ -259,6 +259,7 @@ export default function AdminDashboardPage() {
         text: simSmsText
       });
       setSimSmsReply(reply);
+      setSimSmsText('');
       await loadDashboardData();
     } catch (error) {
       console.error('Error simulating SMS:', error);
@@ -610,6 +611,7 @@ export default function AdminDashboardPage() {
 
                 {simMode === 'sms' ? (
                   <div className="space-y-4">
+                    <p className="text-xs text-on-surface-variant">Send 0 to start. Reply with the number beside your need, area, and nearest place. Use 0 to go back.</p>
                     {/* SMS Message input */}
                     <div>
                       <label className="block font-label-caps text-[10px] uppercase text-on-surface-variant mb-1">Message Body</label>
@@ -617,7 +619,7 @@ export default function AdminDashboardPage() {
                         type="text" 
                         value={simSmsText} 
                         onChange={e => setSimSmsText(e.target.value)} 
-                        placeholder="e.g. NEAR Otukpo" 
+                        placeholder="0 to start; then reply with a number"
                         className="font-data-lg text-sm bg-white"
                       />
                     </div>
@@ -627,16 +629,16 @@ export default function AdminDashboardPage() {
                       <span className="block font-label-caps text-[10px] uppercase text-on-surface-variant mb-1.5">Preset Templates</span>
                       <div className="flex flex-wrap gap-1.5">
                         <button 
-                          onClick={() => setSimSmsText('NEAR Otukpo')} 
+                          onClick={() => setSimSmsText('0')}
                           className="bg-cool-stone hover:bg-border-grey px-2 py-1 text-[10px] font-mono border border-border-grey"
                         >
-                          NEAR Otukpo
+                          0 - Find help
                         </button>
                         <button 
-                          onClick={() => setSimSmsText('WATER Otukpo')} 
+                          onClick={() => setSimSmsText('2')}
                           className="bg-cool-stone hover:bg-border-grey px-2 py-1 text-[10px] font-mono border border-border-grey"
                         >
-                          WATER Otukpo
+                          2 - Reply
                         </button>
                         <button 
                           onClick={() => setSimSmsText('REPORT shelter church hall open, Otukpo')} 
@@ -676,10 +678,10 @@ export default function AdminDashboardPage() {
                       <div className="w-12 h-1.5 bg-slate-800 rounded-full mb-4"></div>
                       
                       {/* Phone screen */}
-                      <div className="w-full aspect-[4/3] bg-emerald-950 border-2 border-emerald-900 p-2 font-mono text-[11px] text-emerald-300 leading-normal flex flex-col justify-between select-none">
+                      <div className="w-full min-h-[240px] bg-emerald-950 border-2 border-emerald-900 p-2 font-mono text-[11px] text-emerald-300 leading-normal flex flex-col justify-between select-none">
                         {ussdActive ? (
                           <div className="flex flex-col justify-between h-full">
-                            <div className="whitespace-pre-wrap overflow-y-auto max-h-[85px] leading-tight text-[10px]">
+                            <div className="whitespace-pre-wrap overflow-y-auto max-h-[185px] leading-tight text-[10px]">
                               {ussdScreenText.replace(/^(CON|END)\s*/, '')}
                             </div>
                             
@@ -691,7 +693,8 @@ export default function AdminDashboardPage() {
                                   value={ussdCurrentInput} 
                                   onChange={e => setUssdCurrentInput(e.target.value)} 
                                   onKeyDown={e => { if (e.key === 'Enter') handleSendUssdInput(); }}
-                                  placeholder="Reply..."
+                                  inputMode="numeric"
+                                  placeholder="Reply with a number"
                                   className="w-full bg-emerald-900/40 border border-emerald-800/80 text-emerald-200 px-1 py-0.5 text-[11px] h-6 focus:border-emerald-500 focus:ring-0 rounded-none placeholder:text-emerald-800 font-mono"
                                   autoFocus
                                 />

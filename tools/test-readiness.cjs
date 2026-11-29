@@ -50,7 +50,8 @@ async function api(url, body, token, expected = 200, method = body ? 'POST' : 'G
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await context.route('**/fonts.googleapis.com/**', route => route.abort());
   await context.route('**/fonts.gstatic.com/**', route => route.abort());
-  const page = await context.newPage(); page.on('pageerror', e => errors.push(e.message));
+  const page = await context.newPage();
+  await page.route('https://idoma-lifeline-1.onrender.com/api/**', async r => { const u = new URL(r.request().url()); const response = await r.fetch({ url: base + u.pathname + u.search }); await r.fulfill({ response }); }); page.on('pageerror', e => errors.push(e.message));
   await page.goto(base + '/#/admin/login');
   for (const width of [320, 390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
