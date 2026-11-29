@@ -67,6 +67,7 @@ async function ensureAdmin() {
 
 // Child rows first: reports.resource_id and sms_messages.related_report_id are real FKs on Postgres.
 async function clearDemoData() {
+  await db.query('DELETE FROM availability_checks');
   await db.query('DELETE FROM sms_messages');
   await db.query('DELETE FROM reports');
   await db.query('DELETE FROM resources');

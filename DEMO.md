@@ -8,7 +8,7 @@ The backend uses SQLite by default, or PostgreSQL/PostGIS when DATABASE_URL is s
 
 ## Before going on stage
 
-- Open the production app online and wait for its service worker to activate. Reload once, inspect the resources, and visit the map areas you will demonstrate. Only viewed tiles are saved; this is not an offline regional map download.
+- Open the production app online and wait for its service worker to activate. Reload once and wait for **More options → Offline map saved (6.5 MB)**. The regional map must finish downloading before the full-map offline demonstration. The download can resume after interruption.
 - Keep the coordinator dashboard open in a second tab. Its reset action erases reports/resources/SMS logs and restores sample data: use it only in the isolated demo database, before rehearsal.
 - Open **More options (⋯) → Otukpo demo** to reset the presentation location without changing data. The map never prompts for location on open; if location is already allowed (or a recent fix is saved on the device) it measures "nearest" from the person. Sync and manual pin placement are also in this menu.
 - Test the exact road route on the presentation connection. The external routing provider may fail or find no clear alternative. Explain the warning honestly; use resource discovery and offline reporting as the core story.
@@ -19,9 +19,13 @@ The backend uses SQLite by default, or PostgreSQL/PostGIS when DATABASE_URL is s
 
 ## Three-minute script
 
-**0:00–0:20:** “A displaced family near Otukpo needs shelter. Local information changes quickly, and internet access can drop.”
+Before the demo, in the isolated sample database: log in, open the resources list, edit a shelter, and use **Confirm current availability** to set **Open / accepting requests**, 8 available spaces, **Called the facility**, and a 4-hour re-check time. State that this is a simulated confirmation on sample data. No actual facility has been called by the software. For an extended demo, change the facility to **Full / unavailable**, return to the public card, and show that focusing the tab refreshes it. Use another facility instead of implying that a full facility can accept the family.
 
-**0:20–0:55:** Choose Shelter, open List view, select a facility, show verification time and total capacity. Tap Directions: the route appears straight away from the person's location, with walking time and any reported dangers. No form to fill. Route warnings stay visible; no route is guaranteed safe.
+After a new build, close existing app tabs and reopen online so the new service worker can activate before rehearsing offline mode. Test with the exact device and browser you will present.
+
+**0:00–0:20:** “A displaced family near Otukpo needs shelter. A facility can exist on a map and still be full. Local information changes quickly, and internet access can drop.”
+
+**0:20–0:55:** Choose Shelter, select the rehearsed facility, and show the availability confirmation, available spaces and re-check deadline. Explain that record verification and current availability are different. If showing Directions, call it a driving route with walking access unverified. A compass fallback is a bearing only, with travel time unknown. No route is guaranteed safe.
 
 **0:55–1:35:** Disconnect the browser from the network. Reload the production app to show saved resources. Tap **Report → Water**: the pin is placed automatically (phone GPS works without data; otherwise the last known location, or tap a town). Tap **Yes, it's here**, then **Save report**. Show “Saved on this device” and the waiting-to-sync count on the map.
 
@@ -38,6 +42,7 @@ The browser supplies an estimate, not a guaranteed GPS fix. A laptop may have a 
 ## Claims to keep precise
 
 - Built: resource discovery, reporting, coordinator review, saved resources, queued reports with retry deduplication, road-route hazard checks.
-- Offline: cached application, saved resources, the full street map of Idoma land (6.5 MB, saved automatically on the first visit, sharp at every zoom, including places never viewed), report storage, and directions. While online the app quietly saves road routes from the person to the nearest place of each kind (and every route they open). Offline, Directions uses a saved road route that starts within 1.5 km; otherwise it shows a compass direction, straight-line distance and walking time, clearly labelled as not a road.
+- Offline: cached application, saved resources, regional street map (6.5 MB, after its first successful download, including places never viewed), report storage, and limited directions. While online the app saves road routes from the person to the nearest place of each kind and routes they open. Offline, Directions uses a road route saved within 24 hours that starts within 1.5 km; otherwise it shows a compass bearing and straight-line distance, with no travel-time estimate. Any gap to a saved route is not a checked road connection.
+- Availability: coordinator confirmations record open/full/closed/unknown, optional available spaces, confirmation method and expiry. An expired confirmation becomes “needs re-checking” even offline. This records a coordinator's statement, not a reservation or independently proven availability. SMS/USSD replies also disclose availability status.
 - Simulated: sample resource availability, SMS/USSD gateway interactions. Real place names do not establish real facility availability.
 - Next: field validation, live telecom integration, operational verification/expiry policies, deployment hardening. Do not claim measured impact or signed partners without evidence.

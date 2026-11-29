@@ -125,6 +125,10 @@ export const api = {
     });
   },
 
+  async confirmAvailability(id, data) {
+    return request(`/api/resources/${id}/availability`, { method: 'POST', body: JSON.stringify(data) });
+  },
+
   // Reports
   async submitReport(data) {
     // Persist before transmission: a lost response must not lose or duplicate a report.

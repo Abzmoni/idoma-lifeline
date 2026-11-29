@@ -53,6 +53,7 @@ export async function suggestedRoute(start, end, hazards, fetchRoad = road) {
 const SAVED_ROUTES_KEY = 'lifeline-saved-routes';
 const MAX_SAVED_ROUTES = 30;
 export const WALK_KMH = 4.5;
+export const MAX_ROUTE_AGE_MS = 24 * 3600000;
 
 export function bearingDeg(a, b) {
   const rad = Math.PI / 180, y = Math.sin((b.lng - a.lng) * rad) * Math.cos(b.lat * rad);
@@ -86,13 +87,14 @@ export function saveRoute(start, destinationKey, route) {
 }
 // A saved route is reusable if it started near here: the person walks to its start, then follows it.
 export function findSavedRoute(start, destinationKey, hazards, maxKm = 1.5) {
-  const match = readSaved().filter(r => r.to === destinationKey && distanceKm(r.from, start) <= maxKm)
+  const match = readSaved().filter(r => r.to === destinationKey && distanceKm(r.from, start) <= maxKm &&
+    Date.now() - Date.parse(r.createdAt) >= 0 && Date.now() - Date.parse(r.createdAt) <= MAX_ROUTE_AGE_MS)
     .sort((a, b) => distanceKm(a.from, start) - distanceKm(b.from, start))[0];
   if (!match) return null;
-  return { ...match, remaining: routeHazards(match.points, hazards).length, kind: 'saved', gapKm: distanceKm(match.from, start) };
+  return { ...match, remaining: routeHazards([start, ...match.points], hazards).length, kind: 'saved', gapKm: distanceKm(match.from, start) };
 }
 export function hasSavedRoute(start, destinationKey) {
-  return readSaved().some(r => r.to === destinationKey && distanceKm(r.from, start) <= 0.5);
+  return Boolean(findSavedRoute(start, destinationKey, [], 0.5));
 }
 
 // Best route available right now: live road route → saved road route → compass direction.
