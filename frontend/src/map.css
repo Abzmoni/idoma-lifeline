@@ -86,3 +86,73 @@
 .route-result.folded .route-danger,.route-result.folded .warning { margin:8px 0 0; }
 
 .journey-marker span{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#005da8;color:#fff;border:2px solid white;font-weight:800;box-shadow:0 1px 5px #0005}.journey-finish span{background:#177767}.route-legend{font-size:13px;font-weight:600}
+
+/* ---- Wayfinding: place search, place names on the map, the draggable start pin ---- */
+.map-discovery { flex-wrap:wrap; row-gap:8px; column-gap:8px; }
+.lifeline-map .map-discovery .list-toggle { order:1; min-height:48px; }
+.map-discovery .need-filters { order:2; flex:1 1 100%; min-width:0; }
+.place-search { position:relative; flex:1 1 0; min-width:0; max-width:520px; order:0; display:flex; align-items:center; pointer-events:auto; background:#fff; border:1px solid #cfcfc5; border-radius:8px; box-shadow:0 2px 8px #17201620; }
+.place-search>.map-icon { position:absolute; left:12px; color:#646b65; pointer-events:none; }
+.place-search input { flex:1; min-width:0; height:46px; padding:0 40px 0 42px; border:0; background:transparent; font:inherit; font-size:16px; color:#1b2430; border-radius:8px; }
+.place-search input:focus { outline:3px solid #005da8; outline-offset:0; }
+.place-search input::-webkit-search-cancel-button { display:none; }
+.lifeline-map .search-clear { position:absolute; right:4px; min-height:38px; width:38px; padding:0; border:0; background:none; font-size:22px; color:#646b65; }
+.search-results { position:absolute; top:calc(100% + 6px); left:0; right:0; z-index:900; margin:0; padding:6px; list-style:none; background:#fff; border:1px solid #d7d6ce; border-radius:8px; box-shadow:0 8px 24px #17201630; max-height:min(60vh, 420px); overflow:auto; }
+.search-results li+li { border-top:1px solid #efeee8; }
+.lifeline-map .search-results button { width:100%; justify-content:flex-start; text-align:left; border:0; border-radius:6px; padding:10px; gap:12px; }
+.search-results button>.map-icon { color:#c24f08; }
+.search-results span { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.search-results strong { font-size:15px; }
+.search-results small { font-weight:400; color:#646b65; font-size:12px; }
+.search-empty { padding:12px; font-size:13px; color:#646b65; }
+.map-hint, .map-panel, .location-notice, .route-result { top:132px; }
+.resource-details { top:auto; }
+.lifeline-map .where-chip { min-height:0; padding:7px 12px; border:0; gap:6px; font-weight:700; color:#004d8c; font-size:13px; text-align:left; box-shadow:0 1px 6px #17201626; border-radius:6px; }
+.where-chip .map-icon { width:16px; height:16px; }
+
+.place-label { white-space:nowrap; pointer-events:auto; cursor:pointer; }
+.place-label i { position:absolute; left:0; top:0; width:10px; height:10px; border-radius:50%; background:#3b3a36; border:2px solid #fff; box-sizing:border-box; }
+.place-label span { position:absolute; left:13px; top:-5px; font:600 12.5px/20px 'Public Sans',system-ui,sans-serif; color:#2b2a26;
+  text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff,0 0 2px #fff; }
+.place-label:hover span { text-decoration:underline; }
+.place-city span,.place-town span { font-weight:800; font-size:15px; top:-6px; color:#1b2430; letter-spacing:.2px; }
+.place-city i,.place-town i { width:12px; height:12px; left:-1px; top:-1px; background:#1b2430; }
+.place-city span { font-size:17px; text-transform:uppercase; }
+.place-hamlet span { font-weight:500; font-style:italic; color:#4f4a43; }
+.place-hamlet i { background:#7b766d; width:8px; height:8px; left:1px; top:1px; }
+.place-clinic i,.place-hospital i { background:#b73333; border-radius:2px; }
+.place-school i,.place-office i,.place-police i,.place-church i,.place-mosque i,.place-market i,.place-stadium i,.place-hotel i,.place-fuel i,.place-water i,.place-bank i,.place-park i { background:#5b4b8a; border-radius:2px; }
+.place-clinic span,.place-hospital span,.place-school span,.place-office span,.place-police span,.place-church span,.place-mosque span,.place-market span { font-size:11.5px; font-weight:600; color:#3c3550; }
+.place-tile { background:#e8600c; }
+.place-source { margin-top:14px!important; font-size:11px; }
+
+.you-pin b { position:absolute; inset:0; border-radius:50%; background:#005da8; border:3px solid #fff; box-shadow:0 0 0 2px #005da855,0 2px 6px #0006; }
+.you-pin em { position:absolute; left:50%; bottom:calc(100% + 4px); transform:translateX(-50%); padding:2px 7px; border-radius:4px; background:#005da8; color:#fff; font:800 11px/16px 'Public Sans',system-ui,sans-serif; font-style:normal; text-transform:uppercase; letter-spacing:.5px; white-space:nowrap; box-shadow:0 1px 4px #0005; }
+.you-pin { cursor:grab; }
+.leaflet-dragging .you-pin { cursor:grabbing; }
+
+.route-via { background:#f4f2ec; border-radius:6px; padding:8px 10px; font-size:13px; line-height:1.55; }
+.route-via b { display:block; font-size:11px; text-transform:uppercase; letter-spacing:.6px; color:#646b65; }
+.route-result .card-actions { flex-wrap:wrap; }
+.leaflet-control-scale { margin-left:10px!important; margin-bottom:34px!important; }
+.leaflet-control-scale-line { border-color:#1b2430; color:#1b2430; background:#ffffffd9; font-weight:600; }
+
+@media(max-width:760px) {
+  .place-search { max-width:none; }
+  .place-search input { height:44px; }
+  .map-hint, .map-panel, .location-notice { top:116px; }
+  .map-panel, .location-notice { max-height:calc(100% - 130px); }
+  .resource-details, .route-result { top:auto; }
+  .leaflet-control-scale { margin-bottom:38px!important; }
+  .lifeline-map .map-discovery .list-toggle { min-height:46px; width:46px; }
+}
+
+/* Landmarks: one colour per group so a glance tells a church from a filling station */
+.place-church i,.place-mosque i { background:#6b4fa0; }
+.place-school i { background:#2f6f9f; }
+.place-hotel i,.place-bank i,.place-market i { background:#a0651a; }
+.place-fuel i { background:#1f7a3e; }
+.place-police i,.place-office i,.place-stadium i,.place-park i { background:#3c4654; }
+.place-church span,.place-mosque span,.place-school span,.place-hotel span,.place-bank span,.place-fuel span,.place-stadium span,.place-park span,.place-police span,.place-office span,.place-market span,.place-clinic span,.place-hospital span { font-size:11.5px; font-weight:650; color:#2f3440; }
+.place-address { display:flex; gap:6px; align-items:flex-start; font-weight:600; color:#1b2430; }
+.place-address .map-icon { width:16px; height:16px; margin-top:3px; color:#c24f08; }

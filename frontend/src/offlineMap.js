@@ -1,4 +1,4 @@
-import { leafletLayer, paintRules, labelRules, LineSymbolizer, exp } from 'protomaps-leaflet';
+import { leafletLayer, paintRules, labelRules, LineSymbolizer, LineLabelSymbolizer, exp } from 'protomaps-leaflet';
 import { namedFlavor } from '@protomaps/basemaps';
 
 // Warm, high-contrast palette close to the OpenStreetMap colours people know: main roads stand out,
@@ -47,6 +47,32 @@ function mapPaintRules() {
   return [...stock.slice(0, at), ...edges, ...fills, ...stock.slice(at)];
 }
 
+// Town and village names are drawn by places.js (OSM is missing most of them), so the base map keeps only
+// road and water names. Roads are named sooner than the stock z16, with the road number when unnamed.
+// OSM gives most main roads only a number. Local name for the A3, as written in Otukpo business addresses
+// ("52 Enugu/Makurdi Road", "Enugu - Makurdi Rd"); other unnamed roads keep their number.
+const ROAD_NAMES = { A3: 'Enugu–Makurdi Rd' };
+// In town the road is cut into short one-way pieces, so the label must stay short to fit: name when zoomed in, number when out.
+export function roadLabel(props, zoom = 14) {
+  const name = props['name:en'] || props.name;
+  if (name) return name;
+  const ref = String(props.ref || '').split(/[;,]/)[0].trim();
+  return ref && ROAD_NAMES[ref] && zoom >= 13 ? ROAD_NAMES[ref] : ref;
+}
+function mapLabelRules() {
+  const road = (kinds, minzoom, font, color) => {
+    const symbolizer = new LineLabelSymbolizer({ fill: color, font, width: 3, stroke: '#ffffff', maxLabelChars: 48, repeatDistance: 400 });
+    symbolizer.text = { get: (z, f) => roadLabel(f.props, z) };
+    return { dataLayer: 'roads', minzoom, filter: (z, f) => kinds.includes(f.props.kind), symbolizer };
+  };
+  return [
+    road(['highway', 'major_road'], 10, '700 13px sans-serif', FLAVOR.roads_label_major),
+    road(['minor_road'], 14, '600 12px sans-serif', FLAVOR.roads_label_minor),
+    road(['other', 'path'], 16, '500 11px sans-serif', FLAVOR.roads_label_minor),
+    ...labelRules(FLAVOR, 'en').filter(rule => rule.dataLayer === 'water'),
+  ];
+}
+
 // The whole of Idoma land as one vector map file (OpenStreetMap data via Protomaps), served with the app.
 // Once saved on the device every street works offline at every zoom, sharp, including places never viewed.
 // Rebuild: pmtiles extract https://build.protomaps.com/<YYYYMMDD>.pmtiles idoma-<YYYYMMDD>.pmtiles --bbox=7.45,6.55,8.75,8.2 --maxzoom=14
@@ -57,9 +83,9 @@ export const MAP_CACHE = 'lifeline-offline-map';
 export const MAP_BOUNDS = [[6.55, 7.45], [8.2, 8.75]];
 
 const createLayer = () => leafletLayer({
-  url: MAP_URL, paintRules: mapPaintRules(), labelRules: labelRules(FLAVOR, 'en'), backgroundColor: FLAVOR.background,
+  url: MAP_URL, paintRules: mapPaintRules(), labelRules: mapLabelRules(), backgroundColor: FLAVOR.background,
   maxDataZoom: 14, maxZoom: 19,
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Protomaps',
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · <a href="https://www.geonames.org/">GeoNames</a> · Protomaps',
 });
 // If the map file could not be read (offline before it was saved), the layer stays blank for good. So rebuild it
 // as soon as the map finishes saving or the connection returns, without the person having to reload.
