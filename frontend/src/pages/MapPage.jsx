@@ -12,6 +12,7 @@ import Signal from '../components/Signal';
 import Availability from '../components/Availability';
 import { LOCAL_PLACES, withLocalPlaces } from '../localPlaces';
 import { useI18n, translate, LANGUAGES } from '../i18n';
+import { addPlaceLabels, searchPlaces, nearestPlace, placesAlongRoute } from '../places';
 
 const LANDMARKS = {
   otukpo: { label: 'Otukpo town centre', lat: 7.1904, lng: 8.1345 },
@@ -53,6 +54,8 @@ export default function MapPage() {
   const typeName = id => t('type.' + id);
   const mapNode = useRef(null), map = useRef(null), markers = useRef(null), locationLayer = useRef(null), routeLayer = useRef(null);
   const locationRequest = useRef(0), routeRequest = useRef(0), prefetchedAt = useRef('');
+  const placeLayer = useRef(null), pickingRef = useRef(false), pickReturn = useRef(false), handlers = useRef({});
+  const [query, setQuery] = useState(''), [placeCard, setPlaceCard] = useState(null);
   const [resources, setResources] = useState(LOCAL_PLACES), [filter, setFilter] = useState(''), [search, setSearch] = useState('');
   const [selected, setSelected] = useState(null), [list, setList] = useState(false), [planning, setPlanning] = useState(false);
   const [offline, setOffline] = useState(!navigator.onLine), [status, setStatus] = useState(getDataStatus());
@@ -111,11 +114,15 @@ export default function MapPage() {
     map.current = L.map(mapNode.current, { zoomControl: false }).setView([7.1904, 8.1345], 12);
     addBaseMap(map.current);
     L.control.zoom({ position: 'bottomright' }).addTo(map.current);
+    L.control.scale({ position: 'bottomleft', imperial: false, maxWidth: 110 }).addTo(map.current);
+    const labels = addPlaceLabels(map.current, place => handlers.current.pickPlace?.(place));
     markers.current = L.layerGroup().addTo(map.current);
+    placeLayer.current = L.layerGroup().addTo(map.current);
     locationLayer.current = L.layerGroup().addTo(map.current);
     routeLayer.current = L.layerGroup().addTo(map.current);
     const instance = map.current;
     return () => {
+      labels.remove();
       // Invalidate asynchronous work when this screen unmounts.
       // eslint-disable-next-line react-hooks/exhaustive-deps
       locationRequest.current++;
@@ -133,7 +140,8 @@ export default function MapPage() {
       if (resource.type === 'hazard') L.circle([resource.lat, resource.lng], {radius:hazardRadiusKm(resource)*1000, color:'#b73333', weight:1, fillOpacity:0.12, interactive:false}).addTo(markers.current);
       const icon = L.divIcon({ className: 'resource-pin', html: `<span style="background:${color}">${iconMarkup(resource.type)}</span><i style="border-top-color:${color}"></i>`, iconSize: [36, 44], iconAnchor: [18, 44] });
       L.marker([resource.lat, resource.lng], { icon, title: `${label}: ${resource.name}` })
-        .on('click', () => { setSelected(resource); setList(false); setPlanning(false); })
+        // While choosing a start, tapping a pin puts the start there instead of opening its card.
+        .on('click', () => { if (pickingRef.current) { handlers.current.pinAt?.(resource.lat, resource.lng, resource.name); return; } setSelected(resource); setPlaceCard(null); setList(false); setPlanning(false); })
         .addTo(markers.current);
     });
   }, [resources, filter, search, lang]);
@@ -160,19 +168,19 @@ export default function MapPage() {
   useEffect(() => {
     locationLayer.current.clearLayers();
     if (!location) return;
-    L.circleMarker([location.lat, location.lng], { radius: 8, color: '#fff', weight: 3, fillColor: '#005da8', fillOpacity: 1 })
-      .bindTooltip(location.manual ? 'Your chosen start' : location.lastKnown ? 'Your last known location' : 'You are here (estimate)').addTo(locationLayer.current);
-    if (!location.manual) L.circle([location.lat, location.lng], { radius: location.accuracy, color: '#005da8', weight: 1, fillOpacity: 0.08 }).addTo(locationLayer.current);
-  }, [location]);
+    if (!location.manual && location.accuracy) L.circle([location.lat, location.lng], { radius: location.accuracy, color: '#005da8', weight: 1, fillOpacity: 0.08, interactive: false }).addTo(locationLayer.current);
+    // The start is a pin you can drag: moving it never needs a menu, and never closes what is open.
+    const icon = L.divIcon({ className: 'you-pin', html: `<b></b><em>${translate(location.manual ? 'you.start' : 'you.here')}</em>`, iconSize: [18, 18], iconAnchor: [9, 9] });
+    L.marker([location.lat, location.lng], { icon, draggable: true, autoPan: true, zIndexOffset: 1000, keyboard: false, title: translate('you.drag') })
+      .bindTooltip(translate('you.drag'), { direction: 'bottom', offset: [0, 10] })
+      .on('dragend', event => { const at = event.target.getLatLng(); handlers.current.movePin?.(at.lat, at.lng); })
+      .addTo(locationLayer.current);
+  }, [location, lang]);
 
+  useEffect(() => { pickingRef.current = picking; }, [picking]);
   useEffect(() => {
     if (!picking) return;
-    const click = event => {
-      setLocation({ lat: event.latlng.lat, lng: event.latlng.lng, manual: true });
-      setConfirmed(true); setStart('location'); setPicking(false);
-      setLocationMessage('');
-      setPlanning(true);
-    };
+    const click = event => handlers.current.pinAt?.(event.latlng.lat, event.latlng.lng);
     map.current.on('click', click); map.current.getContainer().style.cursor = 'crosshair';
     return () => { map.current?.off('click', click); if (map.current) map.current.getContainer().style.cursor = ''; };
   }, [picking]);
@@ -199,7 +207,7 @@ export default function MapPage() {
   const useLocation = async () => {
     setPlanning(false); setList(false); setSelected(null); setMenu(false);
     const requestId = ++locationRequest.current;
-    setLocating(true); setPicking(false); setLocationMessage('Requesting a fresh location estimate…');
+    setLocating(true); setPicking(false); pickReturn.current = false; closePlace(); setLocationMessage('Requesting a fresh location estimate…');
     clearRoute(); setConfirmed(false); setLocation(null); setStart('otukpo');
     try {
       const point = await locate();
@@ -220,7 +228,7 @@ export default function MapPage() {
   };
   const demo = () => {
     setMenu(false);
-    locationRequest.current++; clearRoute(); setLocating(false); setLocation(null); setConfirmed(false); setPicking(false);
+    locationRequest.current++; clearRoute(); setLocating(false); setLocation(null); setConfirmed(false); setPicking(false); pickReturn.current = false; closePlace();
     setStart('otukpo'); setEnd('apa'); setSelected(null); setList(false); setPlanning(false); setLocationMessage('Demo start: Otukpo town centre.');
     map.current.setView([7.1904, 8.1345], 12);
   };
@@ -244,7 +252,7 @@ export default function MapPage() {
       const hazards = resources.filter(r => r.type === 'hazard' && r.status === 'verified');
       const result = await bestRoute(from, destination, key, hazards, { online: !offline && connectionUsable(), wait: isServerReachable() ? 8000 : 3000 });
       if (requestId !== routeRequest.current) return;
-      Object.assign(result, { startLabel: from.label, endLabel: destination.label || destination.name, phone: destination.contact_phone, from, destination, destinationKey:key, hazardRevision: JSON.stringify(hazards.map(h => [h.id,h.lat,h.lng,h.hazard_radius_m])), guessed: from.guessed, far: from.far });
+      Object.assign(result, { via: result.kind === 'straight' ? [] : placesAlongRoute(result.points), startLabel: from.label, endLabel: destination.label || destination.name, phone: destination.contact_phone, from, destination, destinationKey:key, hazardRevision: JSON.stringify(hazards.map(h => [h.id,h.lat,h.lng,h.hazard_radius_m])), guessed: from.guessed, far: from.far });
       setRoute(result); setRouteOpen(!isPhone()); setPlanning(false); setSelected(null); setList(false);
       drawRoute(result, from);
       setNotice(previous => previous === 'Hazard information changed. Updating your route.' ? '' : previous);
@@ -261,7 +269,7 @@ export default function MapPage() {
     // showRoute uses the current resources; the revision prevents repeat routing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resources, route]);
-  const youLabel = point => point.manual ? 'Your chosen pin' : point.lastKnown ? t('route.youLast') : t('route.you');
+  const youLabel = point => point.manual ? (point.label || 'Your chosen pin') : point.lastKnown ? t('route.youLast') : t('route.you');
   // Directions straight from a place card: start from wherever the person is, with no form to fill.
   const routeTo = async destination => {
     let from = start === 'location' && confirmed && location ? location : null, fresh = null;
@@ -289,21 +297,73 @@ export default function MapPage() {
     catch { setNotice(t('notice.syncFailed')); }
     finally { setSyncing(false); }
   };
-  const select = resource => { setSelected(resource); setList(false); setPlanning(false); map.current.setView([resource.lat, resource.lng], 14); };
+  const select = resource => { setSelected(resource); closePlace(); setQuery(''); setList(false); setPlanning(false); map.current.setView([resource.lat, resource.lng], 14); };
 
+  // Changing the start pin hides open cards only while you tap the map, then brings back what you were doing:
+  // the journey panel reopens, and a route on screen is redrawn from the new start.
   const placePin = () => {
+    if (picking) { cancelPick(); return; }
     if (selected && selected.type !== 'hazard') setEnd(selected.id);
-    locationRequest.current++; setLocating(false); clearRoute(); setPicking(!picking);
-    setPlanning(false); setList(false); setSelected(null); setMenu(false); setLocationMessage('');
+    pickReturn.current = { planning: planning || Boolean(selected && selected.type !== 'hazard'), route };
+    locationRequest.current++; setLocating(false); setPicking(true);
+    if (isPhone()) setRouteOpen(false); // keep the map clear to tap; the folded route card stays on screen
+    setPlanning(false); setList(false); setSelected(null); closePlace(); setMenu(false); setLocationMessage('');
   };
+  const cancelPick = () => {
+    setPicking(false); setLocationMessage('');
+    if (pickReturn.current?.planning) setPlanning(true);
+    pickReturn.current = false;
+  };
+  const pinAt = (lat, lng, name) => {
+    const wasPicking = pickingRef.current, back = pickReturn.current;
+    pickReturn.current = false;
+    locationRequest.current++; setLocating(false);
+    const pin = { lat, lng, manual: true, label: name };
+    setLocation(pin); setConfirmed(true); setStart('location');
+    setPicking(false); setLocationMessage(''); closePlace();
+    if (back?.route?.destination) showRoute({ ...pin, label: youLabel(pin) }, back.route.destination, back.route.destinationKey);
+    else if (wasPicking) setPlanning(true);
+  };
+  // Dragging the pin: keep every open card as it is, and follow along with the route if one is showing.
+  const movePin = (lat, lng) => {
+    locationRequest.current++; setLocating(false);
+    const pin = { lat, lng, manual: true };
+    setLocation(pin); setConfirmed(true); setStart('location');
+    if (route?.destination) showRoute({ ...pin, label: youLabel(pin) }, route.destination, route.destinationKey);
+  };
+  const closePlace = () => { setPlaceCard(null); placeLayer.current?.clearLayers(); };
+  const choosePlace = place => {
+    setPlaceCard(place); setSelected(null); setList(false); setPlanning(false); setQuery(''); setLocationMessage(''); setMenu(false);
+    placeLayer.current.clearLayers();
+    L.circleMarker([place.lat, place.lng], { radius: 16, color: '#e8600c', weight: 3, fill: false, interactive: false }).addTo(placeLayer.current);
+    map.current.setView([place.lat, place.lng], Math.max(map.current.getZoom(), 14));
+  };
+  const imHere = place => {
+    pinAt(place.lat, place.lng, place.name);
+    setLocationMessage(t('place.startSet', { name: place.name }));
+  };
+  useEffect(() => {
+    handlers.current = { pinAt, movePin, pickPlace: place => pickingRef.current ? pinAt(place.lat, place.lng, place.name) : choosePlace(place) };
+  });
+  // "2.1 km north-east of Okete": a name people can ask for, instead of coordinates.
+  const nearText = (point, options) => {
+    const near = nearestPlace(point, options);
+    if (!near) return '';
+    return near.km < 0.5 ? t('near.in', { name: near.place.name }) : t('near.dir', { dist: metresLabel(near.km), dir: t('dir.' + near.dir), name: near.place.name });
+  };
+  const whereAmI = location && confirmed ? nearText(location) : '';
+  const found = query.trim().length >= 2 ? [
+    ...resources.filter(r => r.name.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 3).map(r => ({ resource: r })),
+    ...searchPlaces(query, origin).map(place => ({ place })),
+  ] : [];
   // One tap on a need shows the nearest matching places straight away.
   const chooseNeed = id => {
     if (filter === id) { setFilter(''); setList(false); return; }
-    setFilter(id); setSearch(''); setSelected(null); setPlanning(false); setLocationMessage(''); setMenu(false);
+    setFilter(id); setSearch(''); setSelected(null); closePlace(); setPlanning(false); setLocationMessage(''); setMenu(false);
     setList(id !== 'hazard');
   };
-  const toggleList = () => { setList(!list); setPlanning(false); setSelected(null); setLocationMessage(''); setMenu(false); };
-  const toggleDirections = () => { setPlanning(!planning); setList(false); setSelected(null); setLocationMessage(''); setMenu(false); };
+  const toggleList = () => { setList(!list); setPlanning(false); setSelected(null); closePlace(); setLocationMessage(''); setMenu(false); };
+  const toggleDirections = () => { setPlanning(!planning); setList(false); setSelected(null); closePlace(); setLocationMessage(''); setMenu(false); };
 
   return <div className="lifeline-map">
     <header className="map-header">
@@ -328,12 +388,33 @@ export default function MapPage() {
       <div ref={mapNode} className="map-surface" aria-label="Emergency resources map" />
       <section className="map-discovery" aria-label="Find resources">
         <h1 className="sr-only">{t('find.heading')}</h1>
+        <div className="place-search" role="search">
+          <MapIcon name="search" />
+          <input type="search" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && found[0]) { e.preventDefault(); if (found[0].place) choosePlace(found[0].place); else select(found[0].resource); e.currentTarget.blur(); } if (e.key === 'Escape') setQuery(''); }}
+            placeholder={t('search.placeholder')} aria-label={t('search.label')} autoComplete="off" enterKeyHint="search" />
+          {query && <button className="search-clear" aria-label={t('search.clear')} onClick={() => setQuery('')}>×</button>}
+          {query.trim().length >= 2 && <ul className="search-results" role="listbox" aria-label={t('search.label')}>
+            {found.length === 0 && <li className="search-empty">{t('search.none')}</li>}
+            {found.map(item => item.place
+              ? <li key={item.place.id}><button role="option" aria-selected="false" onClick={() => choosePlace(item.place)}><MapIcon name="pin" /><span><strong>{item.place.name}</strong><small>{t('place.' + item.place.kind)} · {item.place.address ? `${item.place.address} · ${nearestPlace(item.place, { townsOnly: true })?.place.name || ''}` : nearText(item.place, { exclude: item.place.key, townsOnly: true })}</small></span></button></li>
+              : <li key={item.resource.id}><button role="option" aria-selected="false" onClick={() => select(item.resource)}><MapIcon name={item.resource.type} /><span><strong>{item.resource.name}</strong><small>{typeName(item.resource.type)}{origin ? ` · ${distanceKm(origin, item.resource).toFixed(1)} km` : ''}</small></span></button></li>)}
+          </ul>}
+        </div>
         <div className="need-filters"><button className={!filter ? 'active' : ''} onClick={() => setFilter('')}>{t('filter.all')}</button>{TYPES.map(([id, , color]) => <button key={id} className={filter === id ? 'active' : ''} aria-pressed={filter === id} onClick={() => chooseNeed(id)}><span style={{ color: filter === id ? 'inherit' : color }}><MapIcon name={id} /></span>{typeName(id)}</button>)}</div>
         <button className={'list-toggle ' + (list ? 'active' : '')} onClick={toggleList} aria-label={t(list ? 'view.map' : 'view.list')} aria-pressed={list}><MapIcon name={list ? 'map' : 'list'} /><span>{t(list ? 'view.map' : 'view.list')}</span></button>
       </section>
-      {!list && !selected && !planning && !locationMessage && !picking && !route && <div className="map-hint">{t('hint')}</div>}
+      {!list && !selected && !placeCard && !planning && !locationMessage && !picking && !route && !query && (whereAmI
+        ? <button className="map-hint where-chip" onClick={() => map.current.setView([location.lat, location.lng], Math.max(map.current.getZoom(), 14))}><MapIcon name="location" /><span>{t(location.manual ? 'where.start' : 'where.you', { near: whereAmI })}</span></button>
+        : <div className="map-hint">{t('hint')}</div>)}
       <button className="locate-control icon-button" onClick={useLocation} disabled={locating} aria-label="Use my location" title="Use my location"><MapIcon name="location" /></button>
-      {(locationMessage || picking) && <div className="location-notice" role="status"><p>{picking ? 'Tap the map to choose your starting point.' : locationMessage}</p>{location && !confirmed && !picking && <button onClick={() => { clearRoute(); setConfirmed(true); setStart('location'); setLocationMessage(`Starting point confirmed by you · Browser accuracy ${accuracyLabel(location.accuracy)}`); }}>Use this estimate</button>}<button onClick={placePin}><MapIcon name="pin" />{picking ? 'Cancel pin' : 'Place a pin'}</button><button aria-label="Dismiss location message" onClick={() => { setLocationMessage(''); setPicking(false); }}>Dismiss</button></div>}
+      {(locationMessage || picking) && <div className="location-notice" role="status"><p>{picking ? t('pick.prompt') : locationMessage}</p>{location && !confirmed && !picking && <button onClick={() => { clearRoute(); setConfirmed(true); setStart('location'); setLocationMessage(`Starting point confirmed by you · Browser accuracy ${accuracyLabel(location.accuracy)}`); }}>Use this estimate</button>}<button onClick={placePin}><MapIcon name="pin" />{picking ? 'Cancel pin' : 'Place a pin'}</button>{!picking && <button aria-label="Dismiss location message" onClick={() => setLocationMessage('')}>Dismiss</button>}</div>}
+      {placeCard && <section className="map-panel resource-details place-card" aria-label={placeCard.name}><div className="panel-heading"><div className="card-kind"><span className="pin-tile place-tile"><MapIcon name="pin" /></span><span><b>{t('place.' + placeCard.kind)}</b></span></div><button onClick={closePlace}>{t('close')}</button></div>
+        <h2>{placeCard.name}</h2>
+        {placeCard.address && <p className="place-address"><MapIcon name="pin" />{placeCard.address}</p>}
+        <p className="muted">{nearText(placeCard, { exclude: placeCard.key, townsOnly: true })}</p>
+        {origin && <p className="resource-distance">{t('details.distance', { km: distanceKm(origin, placeCard).toFixed(1), origin: origin.label || youLabel(origin) })}</p>}
+        <div className="card-actions"><button onClick={() => imHere(placeCard)}><MapIcon name="location" />{t('place.here')}</button><button className="primary" disabled={routing} onClick={() => { const place = placeCard; closePlace(); routeTo(place); }}><MapIcon name="route" />{t('place.go')}</button></div>
+        <p className="muted place-source">{t('place.source')}</p></section>}
       {list && <section className="map-panel resource-list"><div className="panel-heading"><h2>{t('list.heading')}</h2><button onClick={() => setList(false)}>{t('close')}</button></div><label>{t('list.search')}<input type="text" value={search} onChange={e => setSearch(e.target.value)} placeholder={t('list.placeholder')} /></label><p className="muted">{t('list.distances', { origin: origin?.label || t('list.yourPin') })}</p>{visible.length === 0 && <p>{t(offline ? 'list.noneOffline' : 'list.none')}</p>}{visible.map(r => <button className="resource-row" key={r.id} onClick={() => select(r)}><strong>{r.name}</strong><span>{typeName(r.type)} · {origin ? `${distanceKm(origin, r).toFixed(1)} km` : t('list.noDistance')}</span><small>{r.directory ? t('details.directory') : <>{isStale(r.verified_at) && <em className="stale-badge">{t('fresh.stale')}</em>}{t('list.verified', { date: dateLabel(r.verified_at) })}</>}</small><Availability resource={r} compact /></button>)}</section>}
       {planning && <section className="map-panel route-panel"><div className="panel-heading"><h2>Plan your journey</h2><button onClick={() => setPlanning(false)}>Close</button></div><p className="muted">Choose where you are and where you need to go.</p><div className="route-location-actions"><button aria-label="Find route starting location" onClick={useLocation} disabled={locating}>Use my location</button><button onClick={placePin}>Place a pin</button></div><label>Starting point<select value={start} onChange={e => { setStart(e.target.value); clearRoute(); }}>{confirmed && location && <option value="location">{location.manual ? 'Your chosen pin' : 'Your location'}</option>}{Object.entries(LANDMARKS).map(([id, p]) => <option key={id} value={id}>{p.label}</option>)}</select></label><label>Destination<select value={end} onChange={e => { setEnd(e.target.value); clearRoute(); }}><optgroup label="Landmarks">{Object.entries(LANDMARKS).map(([id, p]) => <option key={id} value={id}>{p.label}</option>)}</optgroup><optgroup label="Resources">{resources.filter(r => r.type !== 'hazard').map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</optgroup></select></label><button className="primary" disabled={routing} onClick={calculate}>{routing ? t('route.finding') : 'Show the way'}</button>{routeError && <p className="warning" role="alert">{routeError}</p>}</section>}
       {routing && !planning && <div className="map-toast" role="status">{t('route.finding')}</div>}
@@ -345,13 +426,14 @@ export default function MapPage() {
         {!routeOpen && route.remaining > 0 && <p className="route-danger">{t('route.danger', { n: route.remaining })}</p>}
         {!routeOpen && route.far && <p className="warning">{t('route.far')}</p>}
         {routeOpen && <><p className="route-legend">A: Start &rarr; B: Destination. Shaded red areas show reported hazards.</p><p>{t('route.from', { from: route.startLabel, to: route.endLabel })}</p>
+        {route.via?.length > 0 && <p className="route-via"><b>{t('route.via')}</b>{route.via.map(p => p.name).join(' → ')}</p>}
         {route.far && <p className="warning">{t('route.far')}</p>}{route.guessed && !route.far && <p className="warning">{t('route.fromGuess')}</p>}
         {route.kind === 'straight' && <p className="route-note">{t('route.straightNote', { dir: t('dir.' + compassPoint(route.bearing)) })}</p>}
         {route.kind === 'saved' && <p className="route-note">{t('route.savedNote', { age: ago(route.createdAt) })}</p>}
         {route.kind === 'saved' && route.gapKm > 0.05 && <p>{t('route.savedGap', { m: metresLabel(route.gapKm) })}</p>}
         <p className={route.remaining ? 'route-danger' : ''}>{t(route.remaining ? 'route.danger' : 'route.clear', { n: route.remaining })}</p>
         {route.avoided > 0 && <p>{t('route.avoided', { n: route.avoided })}</p>}
-        <div className="card-actions">{route.phone && <a className="call-button primary-call" href={`tel:${route.phone.replace(/[^+\d]/g, '')}`}><MapIcon name="phone" />{t('details.call')}</a>}<button onClick={clearRoute}>{t('route.close')}</button></div></>}
+        <div className="card-actions">{route.phone && <a className="call-button primary-call" href={`tel:${route.phone.replace(/[^+\d]/g, '')}`}><MapIcon name="phone" />{t('details.call')}</a>}<button onClick={placePin}><MapIcon name="pin" />{t('route.moveStart')}</button><button onClick={clearRoute}>{t('route.close')}</button></div></>}
       </aside>}
       {selected && <section className="map-panel resource-details"><div className="panel-heading"><div className="card-kind"><span className="pin-tile" style={{ background: (TYPES.find(x => x[0] === selected.type) || TYPES[0])[2] }}><MapIcon name={selected.type} /></span><span><b>{typeName(selected.type)}</b>{selected.directory ? <em className="verified">{t('details.directory')}</em> : isStale(selected.verified_at) ? <em className="verified stale">{t('fresh.stale')}</em> : <em className="verified"><MapIcon name="check" />{t('details.verified')}</em>}</span></div><button onClick={() => setSelected(null)}>{t('close')}</button></div><h2>{selected.name}</h2><p className="resource-distance">{origin && t('details.distance', { km: distanceKm(origin, selected).toFixed(1), origin: origin.label || t('list.yourPin') })}</p>{selected.directory ? <p className="muted"><a href={selected.source_url} target="_blank" rel="noreferrer">{t('details.source')}</a> &middot; {t('details.directoryNote')}</p> : <p className="muted">{t('details.lastVerified', { date: dateLabel(selected.verified_at) })}</p>}{!selected.directory && isStale(selected.verified_at) && <p className="stale-note" role="note">{t('fresh.staleNote')}</p>}<Availability resource={selected} /><p>{selected.description || t('details.noDetails')}</p>{selected.capacity != null && <p>{t('details.capacity')} <strong>{selected.capacity}</strong></p>}<details><summary>{t('details.coordinates')}</summary><p>{Number(selected.lat).toFixed(4)}, {Number(selected.lng).toFixed(4)}</p></details><div className="card-actions">{selected.contact_phone && <a className="call-button primary-call" href={`tel:${selected.contact_phone.replace(/[^+\d]/g, '')}`}><MapIcon name="phone" />{t('details.call')}</a>}{selected.type !== 'hazard' && <button className={selected.contact_phone ? '' : 'primary'} disabled={routing} onClick={() => routeTo(selected)}><MapIcon name="route" />{t('details.directions')}</button>}</div></section>}
       {notice && <div className="map-toast" role="status">{notice}<button onClick={() => setNotice('')} aria-label={t('notice.dismiss')}>×</button></div>}

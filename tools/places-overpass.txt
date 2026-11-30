@@ -1,0 +1,14 @@
+[out:json][timeout:120];
+(
+  node["place"]["name"](6.55,7.45,8.2,8.75);
+  nwr["amenity"~"^(hospital|clinic|doctors|pharmacy|school|college|university|place_of_worship|police|marketplace|fuel|bank|townhall|community_centre|courthouse|post_office|fire_station|bus_station|library|social_facility|shelter|drinking_water|water_point)$"]["name"](6.55,7.45,8.2,8.75);
+  nwr["healthcare"]["name"](6.55,7.45,8.2,8.75);
+  nwr["social_facility"]["name"](6.55,7.45,8.2,8.75);
+  nwr["building"~"^(church|mosque|school|hospital|public|government)$"]["name"](6.55,7.45,8.2,8.75);
+  nwr["shop"~"^(supermarket|mall)$"]["name"](6.55,7.45,8.2,8.75);
+  nwr["tourism"~"^(hotel|guest_house)$"]["name"](6.55,7.45,8.2,8.75);
+  nwr["leisure"~"^(stadium|park)$"]["name"](6.55,7.45,8.2,8.75);
+  nwr["office"="government"]["name"](6.55,7.45,8.2,8.75);
+  nwr["landuse"~"^(military)$"]["name"](6.55,7.45,8.2,8.75);
+);
+out center tags;
