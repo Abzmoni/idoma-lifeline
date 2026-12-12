@@ -48,6 +48,20 @@ export default function AdminDashboardPage() {
   const adminMapInstance = useRef(null);
   const markersLayer = useRef(null);
 
+  const reportMarkers = useRef(new Map());
+  const [focusedReport, setFocusedReport] = useState(null);
+  const focusReport = id => {
+    const marker = reportMarkers.current.get(id);
+    const map = adminMapInstance.current;
+    if (!marker || !map) return;
+    const container = map.getContainer();
+    container.scrollIntoView({ block: 'nearest' });
+    container.focus({ preventScroll: true });
+    map.invalidateSize({ pan: false });
+    map.stop().setView(marker.getLatLng(), Math.max(map.getZoom(), 15), { animate: false });
+    marker.openPopup();
+  };
+
   // Verify authentication
   useEffect(() => {
     const user = api.getCurrentUser();
@@ -96,6 +110,7 @@ export default function AdminDashboardPage() {
   useEffect(() => {
     if (!adminMapInstance.current && adminMapRef.current) {
       adminMapInstance.current = L.map(adminMapRef.current, {
+        fadeAnimation: false,
         zoomControl: true,
         attributionControl: true
       }).setView([7.1904, 8.1345], 11);
@@ -119,6 +134,7 @@ export default function AdminDashboardPage() {
     if (!markersLayer.current || !adminMapInstance.current) return;
 
     markersLayer.current.clearLayers();
+    reportMarkers.current.clear();
 
     // Draw existing resources
     allResources.forEach(res => {
@@ -151,7 +167,7 @@ export default function AdminDashboardPage() {
       let opacity = 'opacity-100';
 
       if (res.status === 'pending') {
-        borderStyle = 'border-dashed border-primary border-2 animate-pulse';
+        borderStyle = 'border-dashed border-primary border-2';
       } else if (res.status === 'flagged') {
         borderStyle = 'border-error border-2';
         opacity = 'opacity-80';
@@ -190,10 +206,6 @@ export default function AdminDashboardPage() {
 
     // Draw active pending reports (if any aren't in resources already)
     pendingReports.forEach(rep => {
-      // Check if already represented
-      const exists = allResources.some(res => res.id === rep.resource_id);
-      if (exists) return;
-
       const colors = {
         shelter: '#A85C32',
         water: '#1C6E8C',
@@ -209,7 +221,7 @@ export default function AdminDashboardPage() {
         className: 'pending-report-marker',
         html: `
           <div class="flex flex-col items-center">
-            <div style="background-color: ${color};" class="p-1 rounded-full border-2 border-dashed border-[#E8600C] shadow-md flex items-center justify-center w-8 h-8 z-10 text-white animate-bounce">
+            <div style="background-color: ${color};" class="p-1 rounded-full border-2 border-dashed border-[#E8600C] shadow-md flex items-center justify-center w-8 h-8 z-10 text-white">
               <span class="material-symbols-outlined text-[18px]">add_alert</span>
             </div>
             <div class="w-1.5 h-1.5 bg-[#E8600C] rounded-full -mt-0.5 z-0"></div>
@@ -227,6 +239,15 @@ export default function AdminDashboardPage() {
           <p class="text-xs text-on-surface-variant mb-2">${escapeHtml(rep.name)}: ${escapeHtml(rep.description || 'No description')}</p>
         </div>
       `);
+      reportMarkers.current.set(rep.id, marker);
+      marker.on('popupopen', () => {
+        marker.setZIndexOffset(1000);
+        setFocusedReport(rep.id);
+      });
+      marker.on('popupclose', () => {
+        marker.setZIndexOffset(0);
+        setFocusedReport(current => current === rep.id ? null : current);
+      });
       markersLayer.current.addLayer(marker);
     });
   }, [allResources, pendingReports]);
@@ -463,7 +484,7 @@ export default function AdminDashboardPage() {
                   </div>
                 ) : (
                   pendingReports.map(rep => (
-                    <div key={rep.id} className="p-4 hover:bg-slate-50 transition-colors animate-[fadeIn_0.2s_ease-out]">
+                    <div key={rep.id} className={'relative p-4 hover:bg-slate-50 ' + (focusedReport === rep.id ? 'bg-orange-50 ring-1 ring-inset ring-primary' : '')}>
                       <div className="flex justify-between items-start mb-2">
                         <div className="flex items-center gap-2">
                           <span 
@@ -486,7 +507,11 @@ export default function AdminDashboardPage() {
                               rep.type === 'safe_zone' ? 'security' : 'warning'
                             }
                           </span>
-                          <strong className="text-sm text-ink">{rep.name}</strong>
+                          <button type="button" id={`report-focus-${rep.id}`} onClick={() => focusReport(rep.id)}
+                            className="text-left text-sm font-bold text-ink after:absolute after:inset-0 focus-visible:underline"
+                            aria-label={`Show ${rep.name} on map`}>
+                            {rep.name}<span className="block text-xs text-primary underline">Show on map</span>
+                          </button>
                         </div>
                         <span className="font-data-sm text-[10px] bg-slate-100 text-slate-700 px-1 border uppercase">
                           via {rep.source}
@@ -511,9 +536,9 @@ export default function AdminDashboardPage() {
                         </div>
                       </div>
 
-                      {/* Immediate single click buttons */}
+                      {/* Keep moderation actions above the report selection target. */}
                       <p className="text-xs mb-3">Public facility phone: {rep.public_contact || 'None provided. Reporter contact stays private.'}</p>
-                      <div className="flex gap-2">
+                      <div className="relative z-10 flex gap-2">
                         <button 
                           onClick={() => handleReject(rep.id)}
                           className="flex-1 border border-[#C4453C] hover:bg-red-50 text-[#C4453C] text-xs font-label-caps uppercase py-2 text-center"
@@ -761,10 +786,16 @@ export default function AdminDashboardPage() {
         <section className="lg:col-span-7 flex flex-col bg-[#e5e5dc] relative overflow-hidden h-[400px] lg:h-full">
           
           {/* Admin map */}
-          <div ref={adminMapRef} className="flex-1 w-full h-full z-0 bg-[#e5e5dc]"></div>
+          <div ref={adminMapRef} aria-label="Coordinator report map" className="flex-1 w-full h-full z-0 bg-[#e5e5dc]"></div>
           
           {/* Legend panel overlay */}
-          <div className="absolute top-4 right-4 z-40 bg-white/95 backdrop-blur-sm border border-border-grey p-3 shadow-md w-[200px] font-data-sm text-[11px]">
+          {focusedReport !== null && <button type="button" className="absolute bottom-6 left-3 z-40 rounded bg-white px-3 py-2 text-sm font-bold shadow" onClick={() => {
+            const id = focusedReport;
+            adminMapInstance.current.closePopup();
+            setActiveTab('queue');
+            requestAnimationFrame(() => document.getElementById(`report-focus-${id}`)?.focus());
+          }}>Back to report</button>}
+          <div hidden={focusedReport !== null} className="absolute top-4 right-4 z-40 bg-white/95 backdrop-blur-sm border border-border-grey p-3 shadow-md w-[200px] font-data-sm text-[11px]">
             <strong className="block text-xs font-bold uppercase tracking-wider mb-2">Map Legend</strong>
             <div className="space-y-2">
               <div className="flex items-center gap-2">
@@ -788,12 +819,12 @@ export default function AdminDashboardPage() {
                 <span>🛡️ Safe Zone</span>
               </div>
               <div className="flex items-center gap-2">
-                <div className="w-3 h-3 bg-[#C4453C] border-2 border-red-800 animate-pulse"></div>
+                <div className="w-3 h-3 bg-[#C4453C] border-2 border-red-800"></div>
                 <span>⚠️ Hazard Zone</span>
               </div>
               <div className="border-t border-slate-200 my-2 pt-2">
                 <div className="flex items-center gap-2">
-                  <div className="w-3 h-3 border-2 border-dashed border-primary bg-slate-300 animate-pulse"></div>
+                  <div className="w-3 h-3 border-2 border-dashed border-primary bg-slate-300"></div>
                   <span>⚡ Pending Submissions</span>
                 </div>
               </div>
