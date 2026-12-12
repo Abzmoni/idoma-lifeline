@@ -163,3 +163,42 @@
 .coordinate-dialog h2 { margin:0; font-size:20px; }
 .coordinate-dialog input { width:100%; padding:8px; font:inherit; }
 .route-location-actions { flex-wrap:wrap; }
+
+/* ---- Guide: a five-step walk-through that lights up the real buttons ---- */
+.lifeline-map .header-guide { border:2px solid #e8600c!important; color:#c24f08; border-radius:20px!important; padding:6px 12px; min-height:36px; background:#fff4ec; }
+.lifeline-map .header-guide:hover { background:#ffe6d4; }
+.header-guide .map-icon { width:19px; height:19px; }
+.guide-layer { position:fixed; inset:0; z-index:5000; font-family:'Public Sans',system-ui,sans-serif; color:#1b2430; }
+.guide-dim { position:absolute; inset:0; background:#0d1520a6; }
+.guide-spotlight { position:absolute; border-radius:12px; box-shadow:0 0 0 4px #e8600c, 0 0 0 9999px #0d1520a6; transition:all .25s ease; pointer-events:none; }
+.guide-card { position:absolute; left:50%; transform:translateX(-50%); width:min(440px, calc(100% - 24px)); box-sizing:border-box; background:#fff; border-radius:14px; padding:18px 20px 20px; box-shadow:0 12px 40px #0007; }
+.guide-card.at-bottom { bottom:24px; } .guide-card.at-top { top:24px; }
+.guide-top { display:flex; justify-content:space-between; align-items:center; }
+.guide-step { font-size:13px; font-weight:700; color:#646b65; text-transform:uppercase; letter-spacing:.6px; }
+.guide-layer button { font:inherit; cursor:pointer; }
+.guide-skip { border:0; background:none; color:#3c4654; font-size:15px; font-weight:600; padding:8px 4px; text-decoration:underline; }
+.guide-head { display:flex; align-items:center; gap:12px; margin-top:8px; }
+.guide-icon { flex:none; display:inline-flex; align-items:center; justify-content:center; width:44px; height:44px; border-radius:50%; background:#fff4ec; color:#c24f08; }
+.guide-icon .map-icon,.guide-icon svg { width:24px; height:24px; }
+.guide-card h2 { margin:0; font-size:22px; line-height:1.25; font-weight:800; }
+.guide-card p { margin:12px 0 0; font-size:17px; line-height:1.5; }
+.guide-call { display:flex; align-items:center; justify-content:center; gap:8px; margin-top:14px; padding:12px; border-radius:8px; background:#b73333; color:#fff; font-weight:800; font-size:17px; text-decoration:none; }
+.guide-call .map-icon { width:20px; height:20px; }
+.guide-dots { display:flex; gap:6px; justify-content:center; margin:16px 0 4px; }
+.guide-dots i { width:8px; height:8px; border-radius:50%; background:#d7d6ce; } .guide-dots i.on { background:#e8600c; width:22px; border-radius:4px; }
+.guide-actions { display:flex; gap:10px; margin-top:12px; }
+.guide-actions button { flex:1; min-height:52px; border:1px solid #cfcfc5; background:#fff; border-radius:8px; font-size:17px; font-weight:700; color:#1b2430; }
+.guide-actions .primary { flex:2; background:#e8600c; border-color:#d6550a; color:#fff; }
+.guide-actions button:focus-visible,.guide-skip:focus-visible,.guide-call:focus-visible { outline:3px solid #005da8; outline-offset:3px; }
+.guide-prompt { position:absolute; z-index:560; left:50%; transform:translateX(-50%); bottom:96px; width:min(420px, calc(100% - 24px)); box-sizing:border-box; display:flex; flex-wrap:wrap; align-items:center; gap:10px 12px; padding:14px 16px; background:#fff; border:2px solid #e8600c; border-radius:12px; box-shadow:0 8px 24px #17201633; }
+.guide-prompt p { flex:1; margin:0; font-size:15px; line-height:1.4; min-width:180px; }
+.guide-prompt>div { display:flex; gap:8px; width:100%; }
+.lifeline-map .guide-prompt button { flex:1; min-height:46px; font-size:15px; border-radius:6px!important; }
+@media(max-width:760px) {
+  .lifeline-map .header-guide { padding:6px 9px; }
+  .header-guide span:not(.map-icon) { display:none; }
+  .guide-prompt { bottom:12px; }
+  .guide-card.at-bottom { bottom:12px; } .guide-card.at-top { top:12px; }
+  .guide-card h2 { font-size:20px; }
+}
+@media (prefers-reduced-motion: reduce) { .guide-spotlight { transition:none; } }

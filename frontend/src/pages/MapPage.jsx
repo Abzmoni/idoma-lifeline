@@ -10,6 +10,8 @@ import '../map.css';
 import MapIcon, { iconMarkup } from '../components/MapIcon';
 import Signal from '../components/Signal';
 import Availability from '../components/Availability';
+import GuideTour from '../components/GuideTour';
+import { guideSeen, markGuideSeen } from '../guideState';
 import { LOCAL_PLACES, withLocalPlaces } from '../localPlaces';
 import { useI18n, translate, LANGUAGES } from '../i18n';
 import { addPlaceLabels, searchPlaces, nearestPlace, placesAlongRoute } from '../places';
@@ -56,6 +58,8 @@ export default function MapPage() {
   const locationRequest = useRef(0), routeRequest = useRef(0), prefetchedAt = useRef('');
   const placeLayer = useRef(null), pickingRef = useRef(false), pickReturn = useRef(false), handlers = useRef({});
   const [query, setQuery] = useState(''), [placeCard, setPlaceCard] = useState(null);
+  // First visit: offer the guide (never force it on someone in a hurry). It stays one tap away in the header.
+  const [guide, setGuide] = useState(false), [guidePrompt, setGuidePrompt] = useState(() => !guideSeen());
   const [resources, setResources] = useState(LOCAL_PLACES), [filter, setFilter] = useState(''), [search, setSearch] = useState('');
   const [selected, setSelected] = useState(null), [list, setList] = useState(false), [planning, setPlanning] = useState(false);
   const [offline, setOffline] = useState(!navigator.onLine), [status, setStatus] = useState(getDataStatus());
@@ -398,6 +402,8 @@ export default function MapPage() {
     setFilter(id); setSearch(''); setSelected(null); closePlace(); setPlanning(false); setLocationMessage(''); setMenu(false);
     setList(id !== 'hazard');
   };
+  const openGuide = () => { setGuidePrompt(false); setMenu(false); setList(false); setSelected(null); setPlanning(false); closePlace(); setQuery(''); setGuide(true); };
+  const declineGuide = () => { markGuideSeen(); setGuidePrompt(false); };
   const toggleList = () => { setList(!list); setPlanning(false); setSelected(null); closePlace(); setLocationMessage(''); setMenu(false); };
   const toggleDirections = () => { setPlanning(!planning); setList(false); setSelected(null); closePlace(); setLocationMessage(''); setMenu(false); };
 
@@ -407,6 +413,7 @@ export default function MapPage() {
       <div className="header-actions">
         {LANGUAGES.length > 1 && <select className="language-select" aria-label={t('nav.language')} title={t('nav.language')} value={lang} onChange={e => setLanguage(e.target.value)}>{LANGUAGES.map(([code, name, short]) => <option key={code} value={code} aria-label={name}>{short}</option>)}</select>}
         <Signal state={offline ? 'offline' : status.cached ? 'saved' : 'online'} label={t(offline ? 'status.offline' : status.cached ? 'status.saved' : 'status.online')} />
+        <button className="header-guide" aria-label={t('guide.open')} title={t('guide.open')} onClick={openGuide}><MapIcon name="help" /><span>{t('guide.button')}</span></button>
         <button className={planning ? 'active header-directions' : 'header-directions'} aria-label="Directions" title={t('nav.directions')} onClick={toggleDirections}><MapIcon name="route" /><span>{t('nav.directions')}</span></button>
         <button className="coordinator-button icon-button" title={t('nav.coordinator')} aria-label="Coordinator" onClick={() => navigate('/admin/login')}><MapIcon name="user" /></button>
         <button className="icon-button" aria-label="More options" title={t('nav.more')} aria-expanded={menu} onClick={() => setMenu(!menu)}><MapIcon name="more" /></button>
@@ -440,7 +447,7 @@ export default function MapPage() {
         <button className={'list-toggle ' + (list ? 'active' : '')} onClick={toggleList} aria-label={t(list ? 'view.map' : 'view.list')} aria-pressed={list}><MapIcon name={list ? 'map' : 'list'} /><span>{t(list ? 'view.map' : 'view.list')}</span></button>
       </section>
       {!list && !selected && !placeCard && !planning && !locationMessage && !picking && !route && !query && <button className="map-hint where-chip" onClick={openCoordinates}>
-        <MapIcon name="location" /><span>{location ? <>{location.manual ? 'Chosen pin' : location.lastKnown ? 'Last known location' : 'Device location'}{whereAmI && ` ? ${whereAmI}`}<br />{location.lat.toFixed(5)}, {location.lng.toFixed(5)} ? Edit</> : 'Enter current coordinates'}</span>
+        <MapIcon name="location" /><span>{location ? <>{location.manual ? 'Chosen pin' : location.lastKnown ? 'Last known location' : 'Device location'}{whereAmI && ` · ${whereAmI}`}<br />{location.lat.toFixed(5)}, {location.lng.toFixed(5)} · Edit</> : 'Enter current coordinates'}</span>
       </button>}
       <dialog ref={coordinateDialog} aria-label="Edit current coordinates" className="coordinate-dialog">
         <form onSubmit={saveCoordinates}>
@@ -483,7 +490,13 @@ export default function MapPage() {
       {notice && <div className="map-toast" role="status">{notice}<button onClick={() => setNotice('')} aria-label={t('notice.dismiss')}>×</button></div>}
       <button className="report-action" aria-label="+ Report a resource or hazard" onClick={() => navigate('/report')}><MapIcon name="report" />{t('nav.report')}</button>
       <div className="demo-label">{t('demo.label')}</div>
+      {guidePrompt && !guide && !selected && !placeCard && !list && !planning && !route && !picking && <aside className="guide-prompt" aria-label={t('guide.open')}>
+        <span className="guide-icon"><MapIcon name="help" /></span>
+        <p><strong>{t('guide.promptTitle')}</strong>{t('guide.promptBody')}</p>
+        <div><button className="primary" onClick={openGuide}>{t('guide.promptYes')}</button><button onClick={declineGuide}>{t('guide.promptNo')}</button></div>
+      </aside>}
     </main>
+    {guide && <GuideTour onClose={() => setGuide(false)} />}
     <nav className="mobile-map-nav" aria-label="Main navigation">
       <button className="active" onClick={() => { setList(false); setSelected(null); setPlanning(false); }}><MapIcon name="map" />{t('nav.map')}</button>
       <button aria-label="+ Report a resource or hazard" onClick={() => navigate('/report')}><MapIcon name="report" />{t('nav.report')}</button>
