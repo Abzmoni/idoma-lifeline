@@ -71,6 +71,40 @@ export default function MapPage() {
   const [location, setLocation] = useState(null), [confirmed, setConfirmed] = useState(false), [picking, setPicking] = useState(false);
   const [locating, setLocating] = useState(false), [locationMessage, setLocationMessage] = useState('');
   const [route, setRoute] = useState(null), [routing, setRouting] = useState(false), [routeError, setRouteError] = useState('');
+  const coordinateDialog = useRef(null);
+  const tracking = confirmed && location && !location.manual && !location.lastKnown && !picking;
+  useEffect(() => {
+    if (!tracking || !navigator.geolocation) return;
+    let active = true;
+    const watch = navigator.geolocation.watchPosition(({ coords }) => {
+      const point = { lat: coords.latitude, lng: coords.longitude, accuracy: coords.accuracy };
+      if (active && usableFix(point)) setLocation(previous =>
+        previous && !previous.manual && !previous.lastKnown ? point : previous);
+    }, () => {}, { enableHighAccuracy: true, maximumAge: 0 });
+    return () => { active = false; navigator.geolocation.clearWatch(watch); };
+  }, [Boolean(tracking)]);
+  const openCoordinates = () => {
+    const dialog = coordinateDialog.current;
+    dialog.querySelector('[name="lat"]').value = location?.lat ?? '';
+    dialog.querySelector('[name="lng"]').value = location?.lng ?? '';
+    dialog.showModal();
+  };
+  const saveCoordinates = event => {
+    event.preventDefault();
+    const { lat, lng } = event.currentTarget.elements;
+    const point = { lat: lat.valueAsNumber, lng: lng.valueAsNumber };
+    if (!inServiceArea(point)) {
+      lng.setCustomValidity('Enter coordinates within the Idoma service area.');
+      lng.reportValidity();
+      lng.setCustomValidity('');
+      return;
+    }
+    if (picking) pinAt(point.lat, point.lng);
+    else movePin(point.lat, point.lng);
+    setLocationMessage('');
+    map.current.setView([point.lat, point.lng], Math.max(map.current.getZoom(), 15));
+    coordinateDialog.current.close();
+  };
   const origin = start === 'location' && confirmed ? location : LANDMARKS[start];
   const visible = resources.filter(r => (!filter || r.type === filter) && r.name.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => origin ? distanceKm(origin, a) - distanceKm(origin, b) : a.name.localeCompare(b.name));
@@ -275,7 +309,9 @@ export default function MapPage() {
     let from = start === 'location' && confirmed && location ? location : null, fresh = null;
     if (!from) {
       setRouting(true);
+      const requestId = locationRequest.current;
       fresh = await quickLocate().catch(() => null);
+      if (requestId !== locationRequest.current) { setRouting(false); return; }
       if (usableFix(fresh)) { from = fresh; locationRequest.current++; setLocation(fresh); setConfirmed(true); setStart('location'); }
       else { const last = lastKnownLocation(); if (last) from = { ...last, lastKnown: true }; }
     }
@@ -376,7 +412,7 @@ export default function MapPage() {
         <button className="icon-button" aria-label="More options" title={t('nav.more')} aria-expanded={menu} onClick={() => setMenu(!menu)}><MapIcon name="more" /></button>
       </div>
     </header>
-    {menu && <aside className="map-menu"><strong>{t('menu.title')}</strong><p className="muted">{status.updatedAt ? t('menu.updated', { date: dateLabel(status.updatedAt) }) : t('menu.waiting')}</p>{offlineMap.status === 'saved' ? <p className="offline-map-note"><MapIcon name="check" />{t('map.saved', { mb: (MAP_BYTES / 1e6).toFixed(1) })}</p> : offlineMap.status === 'saving' ? <p className="offline-map-note">{t('map.saving', { pct: Math.round(offlineMap.progress * 100) })}</p> : <button onClick={() => saveOfflineMap({ force: true })} disabled={offline}><MapIcon name="map" />{t('map.save', { mb: (MAP_BYTES / 1e6).toFixed(1) })}</button>}<button onClick={demo}><MapIcon name="map" />{t('menu.demo')}</button><button onClick={placePin}><MapIcon name="pin" />{t('menu.pin')}</button><button onClick={sync} disabled={offline || syncing}>{t(syncing ? 'menu.syncing' : 'menu.sync')}</button>{LANGUAGES.length > 1 && <div className="menu-languages" role="group" aria-label={t('nav.language')}>{LANGUAGES.map(([code, name]) => <button key={code} className={lang === code ? 'active' : ''} aria-pressed={lang === code} onClick={() => setLanguage(code)}>{name}</button>)}</div>}<p className="muted">{t('menu.prototype')}<br />{t('menu.simulated')}</p></aside>}
+    {menu && <aside className="map-menu"><strong>{t('menu.title')}</strong><p className="muted">{status.updatedAt ? t('menu.updated', { date: dateLabel(status.updatedAt) }) : t('menu.waiting')}</p>{offlineMap.status === 'saved' ? <p className="offline-map-note"><MapIcon name="check" />{t('map.saved', { mb: (MAP_BYTES / 1e6).toFixed(1) })}</p> : offlineMap.status === 'saving' ? <p className="offline-map-note">{t('map.saving', { pct: Math.round(offlineMap.progress * 100) })}</p> : <button onClick={() => saveOfflineMap({ force: true })} disabled={offline}><MapIcon name="map" />{t('map.save', { mb: (MAP_BYTES / 1e6).toFixed(1) })}</button>}<button onClick={demo}><MapIcon name="map" />{t('menu.demo')}</button><button onClick={openCoordinates}>Enter coordinates</button><button onClick={placePin}><MapIcon name="pin" />{t('menu.pin')}</button><button onClick={sync} disabled={offline || syncing}>{t(syncing ? 'menu.syncing' : 'menu.sync')}</button>{LANGUAGES.length > 1 && <div className="menu-languages" role="group" aria-label={t('nav.language')}>{LANGUAGES.map(([code, name]) => <button key={code} className={lang === code ? 'active' : ''} aria-pressed={lang === code} onClick={() => setLanguage(code)}>{name}</button>)}</div>}<p className="muted">{t('menu.prototype')}<br />{t('menu.simulated')}</p></aside>}
     {(offline || (status.cached && status.updatedAt) || pending > 0 || queueError) && <div className="data-strip" role="status">
       <span>{offline ? t('strip.offline') : status.cached ? t('strip.cached') : ''}</span>
       {offline && offlineMap.status !== 'saved' && <span>{t('strip.mapMissing')}</span>}
@@ -403,9 +439,17 @@ export default function MapPage() {
         <div className="need-filters"><button className={!filter ? 'active' : ''} onClick={() => setFilter('')}>{t('filter.all')}</button>{TYPES.map(([id, , color]) => <button key={id} className={filter === id ? 'active' : ''} aria-pressed={filter === id} onClick={() => chooseNeed(id)}><span style={{ color: filter === id ? 'inherit' : color }}><MapIcon name={id} /></span>{typeName(id)}</button>)}</div>
         <button className={'list-toggle ' + (list ? 'active' : '')} onClick={toggleList} aria-label={t(list ? 'view.map' : 'view.list')} aria-pressed={list}><MapIcon name={list ? 'map' : 'list'} /><span>{t(list ? 'view.map' : 'view.list')}</span></button>
       </section>
-      {!list && !selected && !placeCard && !planning && !locationMessage && !picking && !route && !query && (whereAmI
-        ? <button className="map-hint where-chip" onClick={() => map.current.setView([location.lat, location.lng], Math.max(map.current.getZoom(), 14))}><MapIcon name="location" /><span>{t(location.manual ? 'where.start' : 'where.you', { near: whereAmI })}</span></button>
-        : <div className="map-hint">{t('hint')}</div>)}
+      {!list && !selected && !placeCard && !planning && !locationMessage && !picking && !route && !query && <button className="map-hint where-chip" onClick={openCoordinates}>
+        <MapIcon name="location" /><span>{location ? <>{location.manual ? 'Chosen pin' : location.lastKnown ? 'Last known location' : 'Device location'}{whereAmI && ` ? ${whereAmI}`}<br />{location.lat.toFixed(5)}, {location.lng.toFixed(5)} ? Edit</> : 'Enter current coordinates'}</span>
+      </button>}
+      <dialog ref={coordinateDialog} aria-label="Edit current coordinates" className="coordinate-dialog">
+        <form onSubmit={saveCoordinates}>
+          <h2>Edit current coordinates</h2>
+          <label>Latitude<input name="lat" type="number" step="any" min="-90" max="90" required /></label>
+          <label>Longitude<input name="lng" type="number" step="any" min="-180" max="180" required /></label>
+          <div><button type="button" onClick={() => coordinateDialog.current.close()}>Cancel</button> <button className="primary">Use coordinates</button></div>
+        </form>
+      </dialog>
       <button className="locate-control icon-button" onClick={useLocation} disabled={locating} aria-label="Use my location" title="Use my location"><MapIcon name="location" /></button>
       {(locationMessage || picking) && <div className="location-notice" role="status"><p>{picking ? t('pick.prompt') : locationMessage}</p>{location && !confirmed && !picking && <button onClick={() => { clearRoute(); setConfirmed(true); setStart('location'); setLocationMessage(`Starting point confirmed by you · Browser accuracy ${accuracyLabel(location.accuracy)}`); }}>Use this estimate</button>}<button onClick={placePin}><MapIcon name="pin" />{picking ? 'Cancel pin' : 'Place a pin'}</button>{!picking && <button aria-label="Dismiss location message" onClick={() => setLocationMessage('')}>Dismiss</button>}</div>}
       {placeCard && <section className="map-panel resource-details place-card" aria-label={placeCard.name}><div className="panel-heading"><div className="card-kind"><span className="pin-tile place-tile"><MapIcon name="pin" /></span><span><b>{t('place.' + placeCard.kind)}</b></span></div><button onClick={closePlace}>{t('close')}</button></div>
@@ -416,7 +460,7 @@ export default function MapPage() {
         <div className="card-actions"><button onClick={() => imHere(placeCard)}><MapIcon name="location" />{t('place.here')}</button><button className="primary" disabled={routing} onClick={() => { const place = placeCard; closePlace(); routeTo(place); }}><MapIcon name="route" />{t('place.go')}</button></div>
         <p className="muted place-source">{t('place.source')}</p></section>}
       {list && <section className="map-panel resource-list"><div className="panel-heading"><h2>{t('list.heading')}</h2><button onClick={() => setList(false)}>{t('close')}</button></div><label>{t('list.search')}<input type="text" value={search} onChange={e => setSearch(e.target.value)} placeholder={t('list.placeholder')} /></label><p className="muted">{t('list.distances', { origin: origin?.label || t('list.yourPin') })}</p>{visible.length === 0 && <p>{t(offline ? 'list.noneOffline' : 'list.none')}</p>}{visible.map(r => <button className="resource-row" key={r.id} onClick={() => select(r)}><strong>{r.name}</strong><span>{typeName(r.type)} · {origin ? `${distanceKm(origin, r).toFixed(1)} km` : t('list.noDistance')}</span><small>{r.directory ? t('details.directory') : <>{isStale(r.verified_at) && <em className="stale-badge">{t('fresh.stale')}</em>}{t('list.verified', { date: dateLabel(r.verified_at) })}</>}</small><Availability resource={r} compact /></button>)}</section>}
-      {planning && <section className="map-panel route-panel"><div className="panel-heading"><h2>Plan your journey</h2><button onClick={() => setPlanning(false)}>Close</button></div><p className="muted">Choose where you are and where you need to go.</p><div className="route-location-actions"><button aria-label="Find route starting location" onClick={useLocation} disabled={locating}>Use my location</button><button onClick={placePin}>Place a pin</button></div><label>Starting point<select value={start} onChange={e => { setStart(e.target.value); clearRoute(); }}>{confirmed && location && <option value="location">{location.manual ? 'Your chosen pin' : 'Your location'}</option>}{Object.entries(LANDMARKS).map(([id, p]) => <option key={id} value={id}>{p.label}</option>)}</select></label><label>Destination<select value={end} onChange={e => { setEnd(e.target.value); clearRoute(); }}><optgroup label="Landmarks">{Object.entries(LANDMARKS).map(([id, p]) => <option key={id} value={id}>{p.label}</option>)}</optgroup><optgroup label="Resources">{resources.filter(r => r.type !== 'hazard').map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</optgroup></select></label><button className="primary" disabled={routing} onClick={calculate}>{routing ? t('route.finding') : 'Show the way'}</button>{routeError && <p className="warning" role="alert">{routeError}</p>}</section>}
+      {planning && <section className="map-panel route-panel"><div className="panel-heading"><h2>Plan your journey</h2><button onClick={() => setPlanning(false)}>Close</button></div><p className="muted">Choose where you are and where you need to go.</p><div className="route-location-actions"><button aria-label="Find route starting location" onClick={useLocation} disabled={locating}>Use my location</button><button onClick={placePin}>Place a pin</button><button onClick={openCoordinates}>Enter coordinates</button></div><label>Starting point<select value={start} onChange={e => { setStart(e.target.value); clearRoute(); }}>{confirmed && location && <option value="location">{location.manual ? 'Your chosen pin' : 'Your location'}</option>}{Object.entries(LANDMARKS).map(([id, p]) => <option key={id} value={id}>{p.label}</option>)}</select></label><label>Destination<select value={end} onChange={e => { setEnd(e.target.value); clearRoute(); }}><optgroup label="Landmarks">{Object.entries(LANDMARKS).map(([id, p]) => <option key={id} value={id}>{p.label}</option>)}</optgroup><optgroup label="Resources">{resources.filter(r => r.type !== 'hazard').map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</optgroup></select></label><button className="primary" disabled={routing} onClick={calculate}>{routing ? t('route.finding') : 'Show the way'}</button>{routeError && <p className="warning" role="alert">{routeError}</p>}</section>}
       {routing && !planning && <div className="map-toast" role="status">{t('route.finding')}</div>}
       {route && <aside className={`route-result ${route.remaining ? 'danger' : ''} ${routeOpen ? 'open' : 'folded'}`} role="status">
         <div className="route-head"><span className="pin-tile route-tile" aria-hidden="true">{route.kind === 'straight' ? <span className="route-arrow" style={{ transform: `rotate(${route.bearing}deg)` }}>↑</span> : <MapIcon name={route.remaining ? 'hazard' : 'route'} />}</span>
