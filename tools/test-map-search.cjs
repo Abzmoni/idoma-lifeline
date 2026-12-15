@@ -1,7 +1,7 @@
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 
-async function check(page, query, name, area = false) {
+async function check(page, query, name) {
   const input = page.locator('.place-search input');
   await input.fill(query);
   if (query === 'NVIT') await input.press('Enter');
@@ -9,12 +9,8 @@ async function check(page, query, name, area = false) {
   const label = page.locator('.search-focus span');
   await page.waitForFunction(text => document.querySelector('.search-focus span')?.textContent.includes(text), name);
   const panel = page.locator('.resource-details');
-  const action = area ? panel.getByRole('button', {name:'Use my location'}) : panel.getByRole('button', {name:'Directions'});
+  const action = panel.getByRole('button', {name:'Directions'});
   assert((await panel.locator('h2').innerText()).includes(name));
-  if (area) {
-    assert.equal(await panel.locator('a[href]').count(), 0);
-    assert.equal(await panel.getByRole('button', {name:'Directions'}).count(), 0);
-  }
   await page.waitForTimeout(150);
   const rect = await label.boundingBox(), card = await panel.boundingBox(), bar = await input.boundingBox();
   const button = await action.boundingBox();
@@ -38,8 +34,8 @@ async function check(page, query, name, area = false) {
     await page.route('**/api/**', route => route.fulfill({json:[]}));
     await page.goto(process.env.SEARCH_URL || 'http://127.0.0.1:5187/', {waitUntil:'domcontentloaded'});
     page.setDefaultTimeout(5000);
-    await page.locator('.gra-area-label').waitFor();
-    assert.equal(await page.locator('.gra-area-label').innerText(), 'GRA \u00b7 FUHSO / NVIT area');
+    await page.locator('.place-label[title="FUHSO GRA Campus"]').waitFor({state:'attached'});
+    assert.equal(await page.locator('.gra-area-label').count(), 0);
     for (const [width,height] of [[360,720],[320,568],[640,360],[1366,768]]) {
       await page.setViewportSize({width,height});
       await check(page,'St. Anthony','St. Anthony');
@@ -48,8 +44,8 @@ async function check(page, query, name, area = false) {
         await page.waitForTimeout(250);
         assert.equal(await page.locator('.you-pin').count(),0);
       }
-      await check(page,'Old Double K','FUHSO',true);
-      await check(page,'NVIT','NVIT',true);
+      await check(page,'Old Double K','FUHSO');
+      await check(page,'NVIT','NVIT');
       await check(page,'Otia Hospital','Otia Hospital');
       console.log('PASS search and directions', width, height);
     }
@@ -58,7 +54,7 @@ async function check(page, query, name, area = false) {
     await check(page, 'St. Anthony', 'St. Anthony');
     await page.getByRole('button', {name:'I am here', exact:true}).tap();
     await page.context().setOffline(true);
-    await check(page, 'Otia Hospital', 'Otia Hospital');
+    await check(page, 'FUSHO', 'FUHSO');
     await page.locator('.resource-details').getByRole('button', {name:'Directions'}).tap();
     await page.locator('.route-result').waitFor();
     assert.equal(await page.locator('.search-focus').count(), 0);

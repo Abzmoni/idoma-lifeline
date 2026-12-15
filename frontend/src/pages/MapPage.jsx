@@ -388,7 +388,7 @@ export default function MapPage() {
   // Measure the actual free space after the result card mounts. The on-screen
   // keyboard, offline banner and translated copy can all change that space.
   const result = placeCard || selected;
-  const resultName = result?.name, lat = result?.lat, lng = result?.lng, view = result?.view;
+  const resultName = result?.name, lat = result?.lat, lng = result?.lng;
   useEffect(() => {
     if (!resultName) return;
     const instance = map.current;
@@ -396,11 +396,10 @@ export default function MapPage() {
     const workspace = surface.parentElement;
     const card = workspace.querySelector('.resource-details');
     const controls = workspace.querySelector('.map-discovery');
-    const area = view && L.latLngBounds(view);
-    const point = area ? area.getCenter() : L.latLng(lat, lng);
+    const point = L.latLng(lat, lng);
     const label = document.createElement('span');
-    label.textContent = area ? translate('place.approximate', { name: resultName }) : resultName;
-    const icon = L.divIcon({ className: 'search-focus' + (area ? ' area-focus' : ''), html: label, iconSize: [0, 0] });
+    label.textContent = resultName;
+    const icon = L.divIcon({ className: 'search-focus', html: label, iconSize: [0, 0] });
     const focus = L.marker(point, { icon, interactive: false, keyboard: false, pane: 'tooltipPane' }).addTo(instance);
     const frame = () => {
       instance.invalidateSize({ pan: false });
@@ -409,8 +408,8 @@ export default function MapPage() {
       const left = side ? panel.right - bounds.left : 0;
       const top = controls.getBoundingClientRect().bottom - bounds.top;
       const bottom = side ? bounds.height : panel.top - bounds.top;
-      const zoom = area ? 14 : Math.max(instance.getZoom(), 16);
-      const offset = L.point(left / 2, (top + bottom - bounds.height) / 2 + (area ? 0 : 20));
+      const zoom = Math.max(instance.getZoom(), 16);
+      const offset = L.point(left / 2, (top + bottom - bounds.height) / 2 + 20);
       const center = instance.unproject(instance.project(point, zoom).subtract(offset), zoom);
       instance.setView(center, zoom, { animate: false });
     };
@@ -419,7 +418,7 @@ export default function MapPage() {
     const observer = new ResizeObserver(frame);
     [card, controls, surface].forEach(el => observer.observe(el));
     return () => { observer.disconnect(); focus.remove(); };
-  }, [resultName, lat, lng, view, lang, selectionVersion]);
+  }, [resultName, lat, lng, lang, selectionVersion]);
 
   const imHere = place => {
     pinAt(place.lat, place.lng, place.name);
@@ -482,7 +481,7 @@ export default function MapPage() {
           {query.trim().length >= 2 && <ul className="search-results" role="listbox" aria-label={t('search.label')}>
             {found.length === 0 && <li className="search-empty">{t('search.none')}</li>}
             {found.map(item => item.place
-              ? <li key={item.place.id}><button role="option" aria-selected="false" onClick={() => choosePlace(item.place)}><MapIcon name="pin" /><span><strong>{item.place.name}</strong><small>{t('place.' + item.place.kind)} · {item.place.address ? `${item.place.address} · ${item.place.view ? 'Otukpo' : nearestPlace(item.place, { townsOnly: true })?.place.name || ''}` : nearText(item.place, { exclude: item.place.key, townsOnly: true })}</small></span></button></li>
+              ? <li key={item.place.id}><button role="option" aria-selected="false" onClick={() => choosePlace(item.place)}><MapIcon name="pin" /><span><strong>{item.place.name}</strong><small>{t('place.' + item.place.kind)} · {item.place.address ? `${item.place.address} · ${nearestPlace(item.place, { townsOnly: true })?.place.name || ''}` : nearText(item.place, { exclude: item.place.key, townsOnly: true })}</small></span></button></li>
               : <li key={item.resource.id}><button role="option" aria-selected="false" onClick={() => select(item.resource)}><MapIcon name={item.resource.type} /><span><strong>{item.resource.name}</strong><small>{typeName(item.resource.type)}{origin ? ` · ${distanceKm(origin, item.resource).toFixed(1)} km` : ''}</small></span></button></li>)}
           </ul>}
         </div>
@@ -502,21 +501,13 @@ export default function MapPage() {
       </dialog>
       <button className="locate-control icon-button" onClick={useLocation} disabled={locating} aria-label="Use my location" title="Use my location"><MapIcon name="location" /></button>
       {(locationMessage || picking) && <div className="location-notice" role="status"><p>{picking ? t('pick.prompt') : locationMessage}</p>{location && !confirmed && !picking && <button onClick={() => { clearRoute(); setConfirmed(true); setStart('location'); setLocationMessage(`Starting point confirmed by you · Browser accuracy ${accuracyLabel(location.accuracy)}`); }}>Use this estimate</button>}<button onClick={placePin}><MapIcon name="pin" />{picking ? 'Cancel pin' : 'Place a pin'}</button>{!picking && <button aria-label="Dismiss location message" onClick={() => setLocationMessage('')}>Dismiss</button>}</div>}
-      {placeCard && <section className={`map-panel resource-details place-card${placeCard.view ? ' area-card' : ''}`} aria-label={placeCard.name}><div className="panel-heading"><div className="card-kind"><span className="pin-tile place-tile"><MapIcon name="pin" /></span><span><b>{t('place.' + placeCard.kind)}</b></span></div><button onClick={closePlace}>{t('close')}</button></div>
+      {placeCard && <section className="map-panel resource-details place-card" aria-label={placeCard.name}><div className="panel-heading"><div className="card-kind"><span className="pin-tile place-tile"><MapIcon name="pin" /></span><span><b>{t('place.' + placeCard.kind)}</b></span></div><button onClick={closePlace}>{t('close')}</button></div>
         <h2>{placeCard.name}</h2>
         {placeCard.address && <p className="place-address"><MapIcon name="pin" />{placeCard.address}</p>}
-        {placeCard.view ? <>
-          <p className="muted">{t('place.areaOnly')}</p>
-          <div className="card-actions">
-            <button onClick={() => { if (picking) closePlace(); else placePin(); }}><MapIcon name="pin" />{t('menu.pin')}</button>
-            <button className="primary" onClick={useLocation} disabled={locating}><MapIcon name="location" />{t('place.gps')}</button>
-          </div>
-        </> : <>
-          <p className="muted">{nearText(placeCard, { exclude: placeCard.key, townsOnly: true })}</p>
-          {origin && <p className="resource-distance">{t('details.distance', { km: distanceKm(origin, placeCard).toFixed(1), origin: origin.label || youLabel(origin) })}</p>}
-          <div className="card-actions"><button onClick={() => imHere(placeCard)}><MapIcon name="location" />{t('place.here')}</button><button className="primary" disabled={routing} onClick={() => { const place = placeCard; closePlace(); routeTo(place); }}><MapIcon name="route" />{t('place.go')}</button></div>
-        </>}
-        {!placeCard.view && <p className="muted place-source">{t(placeCard.aliases ? 'place.directorySource' : 'place.source')}</p>}</section>}
+        <p className="muted">{nearText(placeCard, { exclude: placeCard.key, townsOnly: true })}</p>
+        {origin && <p className="resource-distance">{t('details.distance', { km: distanceKm(origin, placeCard).toFixed(1), origin: origin.label || youLabel(origin) })}</p>}
+        <div className="card-actions"><button onClick={() => imHere(placeCard)}><MapIcon name="location" />{t('place.here')}</button><button className="primary" disabled={routing} onClick={() => { const place = placeCard; closePlace(); routeTo(place); }}><MapIcon name="route" />{t('place.go')}</button></div>
+        <p className="muted place-source">{t(placeCard.sourceKey || (placeCard.aliases ? 'place.directorySource' : 'place.source'))}</p></section>}
       {list && <section className="map-panel resource-list"><div className="panel-heading"><h2>{t('list.heading')}</h2><button onClick={() => setList(false)}>{t('close')}</button></div><label>{t('list.search')}<input type="text" value={search} onChange={e => setSearch(e.target.value)} placeholder={t('list.placeholder')} /></label><p className="muted">{t('list.distances', { origin: origin?.label || t('list.yourPin') })}</p>{visible.length === 0 && <p>{t(offline ? 'list.noneOffline' : 'list.none')}</p>}{visible.map(r => <button className="resource-row" key={r.id} onClick={() => select(r)}><strong>{r.name}</strong><span>{typeName(r.type)} · {origin ? `${distanceKm(origin, r).toFixed(1)} km` : t('list.noDistance')}</span><small>{r.directory ? t('details.directory') : <>{isStale(r.verified_at) && <em className="stale-badge">{t('fresh.stale')}</em>}{t('list.verified', { date: dateLabel(r.verified_at) })}</>}</small><Availability resource={r} compact /></button>)}</section>}
       {planning && <section className="map-panel route-panel"><div className="panel-heading"><h2>Plan your journey</h2><button onClick={() => setPlanning(false)}>Close</button></div><p className="muted">Choose where you are and where you need to go.</p><div className="route-location-actions"><button aria-label="Find route starting location" onClick={useLocation} disabled={locating}>Use my location</button><button onClick={placePin}>Place a pin</button><button onClick={openCoordinates}>Enter coordinates</button></div><label>Starting point<select value={start} onChange={e => { setStart(e.target.value); clearRoute(); }}>{confirmed && location && <option value="location">{location.manual ? 'Your chosen pin' : 'Your location'}</option>}{Object.entries(LANDMARKS).map(([id, p]) => <option key={id} value={id}>{p.label}</option>)}</select></label><label>Destination<select value={end} onChange={e => { setEnd(e.target.value); clearRoute(); }}><optgroup label="Landmarks">{Object.entries(LANDMARKS).map(([id, p]) => <option key={id} value={id}>{p.label}</option>)}</optgroup><optgroup label="Resources">{resources.filter(r => r.type !== 'hazard').map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</optgroup></select></label><button className="primary" disabled={routing} onClick={calculate}>{routing ? t('route.finding') : 'Show the way'}</button>{routeError && <p className="warning" role="alert">{routeError}</p>}</section>}
       {routing && !planning && <div className="map-toast" role="status">{t('route.finding')}</div>}

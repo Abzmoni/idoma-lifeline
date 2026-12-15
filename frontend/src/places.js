@@ -14,17 +14,16 @@ const KEY_LANDMARK = new Set(['library', 'hospital', 'clinic', 'police', 'market
 const landmarkZoom = kind => KEY_LANDMARK.has(kind) ? 13 : 14;
 const fold = s => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
 
-// Keep local additions outside the generated gazetteer. The GRA campus and NVIT
-// have street addresses, but no confirmed gate coordinates. Their shared bounds
-// frame the neighbourhood only and must never become a route or location fix.
-const graView = [[7.180, 8.134], [7.193, 8.149]];
+// Local landmarks are separate from the generated gazetteer. The campus pin
+// marks the former Double K Hotel and Resort (54GM+Q33), not a surveyed gate.
+// NVIT is about 210 m southeast (54GM+8M). Both use normal landmark routing.
 const otukpo = [
   // https://www.itf.gov.ng/ftp/2017%20COMPLIANCE.pdf p.760 (former Double K)
-  { id: 'fuhso-gra', name: 'FUHSO GRA Campus', kind: 'campus', view: graView,
+  { id: 'fuhso-gra', name: 'FUHSO GRA Campus', kind: 'campus', lat: 7.1768883, lng: 8.1326848, sourceKey: 'place.sitePin',
     address: 'Old Double K, Old Otobi Road, GRA',
-    aliases: ['FUSHO', 'FUSHO GRA Campus', 'FUHSO Campus', 'GRA Campus', 'GRA FUHSO Campus', 'GRA FUSHO Campus', 'FUSHO Campus', 'FUHSO GRA Campus Old Double K', 'GRA FUSHO Campus Old Double K', 'GRA Otukpo', 'Otukpo GRA', 'Double K', 'Double K GRA', 'Old Double K', 'Old Double K Resort', 'Federal University of Health Sciences Otukpo'] },
+    aliases: ['FUSHO', 'FUSHO GRA Campus', 'FUHSO Campus', 'GRA Campus', 'GRA FUHSO Campus', 'FUHSO GRA Campus B', 'FUHSO Campus B', 'GRA FUSHO Campus', 'FUSHO Campus', 'FUHSO GRA Campus Old Double K', 'GRA FUSHO Campus Old Double K', 'GRA Otukpo', 'Otukpo GRA', 'Double K', 'Double K GRA', 'Old Double K', 'Old Double K Resort', 'Federal University of Health Sciences Otukpo'] },
   // https://www.linkedin.com/posts/nvitech_new-vision-institute-of-technology-nvit-activity-7090521389165641728-75u3
-  { id: 'nvit', name: 'NVIT Otukpo', kind: 'school', view: graView,
+  { id: 'nvit', name: 'NVIT Otukpo', kind: 'school', lat: 7.1757662, lng: 8.1342091, sourceKey: 'place.sitePin',
     address: '6 King David Avenue, off Old Otobi Road, GRA',
     aliases: ['NVIT', 'New Vision Institute of Technology', 'King David Street'] },
   // https://nigeria.worldplaces.me/view-place/59456893-benue-state-library-otukpo-division.html
@@ -35,8 +34,7 @@ const otukpo = [
     aliases: ['Golden Palm Resort', 'Golden Palms Otukpo'] },
 ];
 
-export const PLACES = RAW.map(([name, lat, lng, kind, address], i) => ({ id: 'place-' + i, name, lat, lng, kind, address }))
-  .concat(otukpo)
+export const PLACES = otukpo.concat(RAW.map(([name, lat, lng, kind, address], i) => ({ id: 'place-' + i, name, lat, lng, kind, address })))
   .map(place => ({ ...place, key: fold(place.name), addressKey: fold(place.address || ''),
     aliasKeys: place.aliases?.map(fold), rank: RANK[place.kind] ?? (KEY_LANDMARK.has(place.kind) ? 4 : 5) }))
   .sort((a, b) => a.rank - b.rank);
@@ -52,23 +50,10 @@ export function addPlaceLabels(map, onPick) {
   const draw = () => {
     layer.clearLayers();
     const z = map.getZoom(), view = map.getBounds().pad(0.05), taken = [];
-    // A neighbourhood caption, never a selectable point or a location fix.
-    const gra = L.latLngBounds(graView).getCenter();
     const size = map.getSize();
-    if (z >= 13 && z <= 15 && view.contains(gra)) {
-      const at = map.latLngToContainerPoint(gra);
-      const width = 166, height = 24;
-      const left = Math.max(4, Math.min(at.x - width / 2, size.x - width - 4));
-      if (at.x >= 0 && at.x <= size.x) {
-        const icon = L.divIcon({ className: 'gra-area-label', html: 'GRA · FUHSO / NVIT area',
-          iconSize: [width, height], iconAnchor: [at.x - left, height / 2] });
-        L.marker(gra, { icon, pane: 'placeLabels', interactive: false, keyboard: false }).addTo(layer);
-        taken.push([left, at.y - height / 2, left + width, at.y + height / 2]);
-      }
-    }
     let shown = 0;
     for (const place of PLACES) {
-      if (place.view || z < (place.minZoom ?? MIN_ZOOM[place.kind] ?? landmarkZoom(place.kind)) || !view.contains([place.lat, place.lng])) continue;
+      if (z < (place.minZoom ?? MIN_ZOOM[place.kind] ?? landmarkZoom(place.kind)) || !view.contains([place.lat, place.lng])) continue;
       const at = map.latLngToContainerPoint([place.lat, place.lng]);
       const big = place.rank <= 1, height = big ? 22 : 18;
       const width = 14 + place.name.length * (big ? 9.6 : 7.2);
@@ -101,7 +86,7 @@ export function searchPlaces(query, near, limit = 8) {
     if (place.aliasKeys?.includes(q)) return { place, score: 3 };
     if (place.aliasKeys?.some(alias => alias.startsWith(q))) return { place, score: 14 };
     if (!place.key.includes(q) && !place.addressKey.includes(q)) return null;
-    const proximity = near && !place.view ? distanceKm(near, place) / 1000 : 0;
+    const proximity = near ? distanceKm(near, place) / 1000 : 0;
     if (!place.key.includes(q)) return { place, score: 30 + proximity };
     const starts = place.key.startsWith(q) || words.some(w => place.name.toLowerCase().split(/[\s-]+/).some(part => part.startsWith(w)));
     return { place, score: (place.key === q ? 0 : starts ? 1 : 2) * 10 + Math.min(place.rank, 4) + proximity };
