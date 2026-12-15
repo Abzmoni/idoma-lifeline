@@ -10,11 +10,35 @@ export const SETTLEMENT = kind => kind in RANK;
 // Zoom from which each kind may be labelled; labels that would overlap are skipped, biggest places first.
 const MIN_ZOOM = { city: 6, town: 9, village: 11, hamlet: 13 };
 // The landmarks people most need, or most often give directions by, appear one zoom level earlier.
-const KEY_LANDMARK = new Set(['hospital', 'clinic', 'police', 'market', 'fuel', 'mosque']);
+const KEY_LANDMARK = new Set(['library', 'hospital', 'clinic', 'police', 'market', 'fuel', 'mosque']);
 const landmarkZoom = kind => KEY_LANDMARK.has(kind) ? 13 : 14;
 const fold = s => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
 
-export const PLACES = RAW.map(([name, lat, lng, kind, address], i) => ({ id: 'place-' + i, name, lat, lng, kind, address, key: fold(name), addressKey: address ? fold(address) : '', rank: RANK[kind] ?? (KEY_LANDMARK.has(kind) ? 4 : 5) }))
+// Keep local additions outside the generated gazetteer. The GRA campus and NVIT
+// have street addresses, but no confirmed gate coordinates. Their shared bounds
+// frame the neighbourhood only and must never become a route or location fix.
+const graView = [[7.180, 8.134], [7.193, 8.149]];
+const otukpo = [
+  // https://www.itf.gov.ng/ftp/2017%20COMPLIANCE.pdf p.760 (former Double K)
+  { id: 'fuhso-gra', name: 'FUHSO GRA Campus', kind: 'campus', view: graView,
+    address: 'Old Double K, Old Otobi Road, GRA',
+    aliases: ['FUSHO', 'FUSHO GRA Campus', 'FUHSO Campus', 'GRA Campus', 'GRA FUHSO Campus', 'GRA FUSHO Campus', 'FUSHO Campus', 'FUHSO GRA Campus Old Double K', 'GRA FUSHO Campus Old Double K', 'GRA Otukpo', 'Otukpo GRA', 'Double K', 'Double K GRA', 'Old Double K', 'Old Double K Resort', 'Federal University of Health Sciences Otukpo'] },
+  // https://www.linkedin.com/posts/nvitech_new-vision-institute-of-technology-nvit-activity-7090521389165641728-75u3
+  { id: 'nvit', name: 'NVIT Otukpo', kind: 'school', view: graView,
+    address: '6 King David Avenue, off Old Otobi Road, GRA',
+    aliases: ['NVIT', 'New Vision Institute of Technology', 'King David Street'] },
+  // https://nigeria.worldplaces.me/view-place/59456893-benue-state-library-otukpo-division.html
+  { id: 'otukpo-library', name: 'Benue State Library', kind: 'library', lat: 7.19303, lng: 8.13787,
+    aliases: ['Otukpo Library', 'Benue State Library Otukpo Division'] },
+  // https://nigeria.worldplaces.me/view-place/82556056-golden-palms-resort.html
+  { id: 'golden-palms', name: 'Golden Palms Resort', kind: 'hotel', minZoom: 13, lat: 7.18402, lng: 8.14227,
+    aliases: ['Golden Palm Resort', 'Golden Palms Otukpo'] },
+];
+
+export const PLACES = RAW.map(([name, lat, lng, kind, address], i) => ({ id: 'place-' + i, name, lat, lng, kind, address }))
+  .concat(otukpo)
+  .map(place => ({ ...place, key: fold(place.name), addressKey: fold(place.address || ''),
+    aliasKeys: place.aliases?.map(fold), rank: RANK[place.kind] ?? (KEY_LANDMARK.has(place.kind) ? 4 : 5) }))
   .sort((a, b) => a.rank - b.rank);
 const SETTLEMENTS = PLACES.filter(p => SETTLEMENT(p.kind));
 
@@ -30,7 +54,7 @@ export function addPlaceLabels(map, onPick) {
     const z = map.getZoom(), view = map.getBounds().pad(0.05), taken = [];
     let shown = 0;
     for (const place of PLACES) {
-      if (z < (MIN_ZOOM[place.kind] ?? landmarkZoom(place.kind)) || !view.contains([place.lat, place.lng])) continue;
+      if (place.view || z < (place.minZoom ?? MIN_ZOOM[place.kind] ?? landmarkZoom(place.kind)) || !view.contains([place.lat, place.lng])) continue;
       const at = map.latLngToContainerPoint([place.lat, place.lng]);
       const big = place.rank <= 1, height = big ? 22 : 18;
       const box = [at.x - 6, at.y - height / 2 - 2, at.x + 14 + place.name.length * (big ? 8.6 : 7.2), at.y + height / 2 + 2];
@@ -54,9 +78,13 @@ export function searchPlaces(query, near, limit = 8) {
   if (q.length < 2) return [];
   const words = (query || '').toLowerCase().split(/[\s-]+/).filter(Boolean);
   return PLACES.map(place => {
-    if (!place.key.includes(q)) return place.addressKey.includes(q) ? { place, score: 30 + (near ? distanceKm(near, place) / 1000 : 0) } : null;
+    if (place.aliasKeys?.includes(q)) return { place, score: 3 };
+    if (place.aliasKeys?.some(alias => alias.startsWith(q))) return { place, score: 14 };
+    if (!place.key.includes(q) && !place.addressKey.includes(q)) return null;
+    const proximity = near && !place.view ? distanceKm(near, place) / 1000 : 0;
+    if (!place.key.includes(q)) return { place, score: 30 + proximity };
     const starts = place.key.startsWith(q) || words.some(w => place.name.toLowerCase().split(/[\s-]+/).some(part => part.startsWith(w)));
-    return { place, score: (place.key === q ? 0 : starts ? 1 : 2) * 10 + Math.min(place.rank, 4) + (near ? distanceKm(near, place) / 1000 : 0) };
+    return { place, score: (place.key === q ? 0 : starts ? 1 : 2) * 10 + Math.min(place.rank, 4) + proximity };
   }).filter(Boolean).sort((a, b) => a.score - b.score).slice(0, limit).map(r => r.place);
 }
 
