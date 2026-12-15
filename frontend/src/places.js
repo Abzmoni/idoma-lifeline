@@ -52,15 +52,35 @@ export function addPlaceLabels(map, onPick) {
   const draw = () => {
     layer.clearLayers();
     const z = map.getZoom(), view = map.getBounds().pad(0.05), taken = [];
+    // A neighbourhood caption, never a selectable point or a location fix.
+    const gra = L.latLngBounds(graView).getCenter();
+    const size = map.getSize();
+    if (z >= 13 && z <= 15 && view.contains(gra)) {
+      const at = map.latLngToContainerPoint(gra);
+      const width = 166, height = 24;
+      const left = Math.max(4, Math.min(at.x - width / 2, size.x - width - 4));
+      if (at.x >= 0 && at.x <= size.x) {
+        const icon = L.divIcon({ className: 'gra-area-label', html: 'GRA · FUHSO / NVIT area',
+          iconSize: [width, height], iconAnchor: [at.x - left, height / 2] });
+        L.marker(gra, { icon, pane: 'placeLabels', interactive: false, keyboard: false }).addTo(layer);
+        taken.push([left, at.y - height / 2, left + width, at.y + height / 2]);
+      }
+    }
     let shown = 0;
     for (const place of PLACES) {
       if (place.view || z < (place.minZoom ?? MIN_ZOOM[place.kind] ?? landmarkZoom(place.kind)) || !view.contains([place.lat, place.lng])) continue;
       const at = map.latLngToContainerPoint([place.lat, place.lng]);
       const big = place.rank <= 1, height = big ? 22 : 18;
-      const box = [at.x - 6, at.y - height / 2 - 2, at.x + 14 + place.name.length * (big ? 8.6 : 7.2), at.y + height / 2 + 2];
-      if (taken.some(b => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+      const width = 14 + place.name.length * (big ? 9.6 : 7.2);
+      const top = at.y - height / 2 - 2, bottom = at.y + height / 2 + 2;
+      // Try the other side of the dot before dropping a crowded landmark.
+      const boxes = [[at.x - 6, top, at.x + width, bottom], [at.x - width, top, at.x + 6, bottom]];
+      if (at.x + width > size.x && at.x > width) boxes.reverse();
+      const box = boxes.find(candidate => (big || (candidate[0] >= 0 && candidate[2] <= size.x)) && !taken.some(b => candidate[0] < b[2] && candidate[2] > b[0] && top < b[3] && bottom > b[1]));
+      if (!box) continue;
       taken.push(box);
-      const icon = L.divIcon({ className: `place-label place-${place.kind}`, html: `<i></i><span>${escapeHtml(place.name)}</span>`, iconSize: null, iconAnchor: [5, 5] });
+      const side = box[0] < at.x - 6 ? ' label-left' : '';
+      const icon = L.divIcon({ className: `place-label place-${place.kind}${side}`, html: `<i></i><span>${escapeHtml(place.name)}</span>`, iconSize: null, iconAnchor: [5, 5] });
       L.marker([place.lat, place.lng], { icon, pane: 'placeLabels', title: place.name, keyboard: false, riseOnHover: true })
         .on('click', () => onPick?.(place)).addTo(layer);
       if (++shown >= 180) break;

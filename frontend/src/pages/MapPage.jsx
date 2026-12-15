@@ -149,7 +149,7 @@ export default function MapPage() {
   }, []);
 
   useEffect(() => {
-    map.current = L.map(mapNode.current, { zoomControl: false }).setView([7.1904, 8.1345], 12);
+    map.current = L.map(mapNode.current, { zoomControl: false }).setView([7.1904, 8.1345], 14);
     addBaseMap(map.current);
     L.control.zoom({ position: 'bottomright' }).addTo(map.current);
     L.control.scale({ position: 'bottomleft', imperial: false, maxWidth: 110 }).addTo(map.current);
@@ -197,7 +197,8 @@ export default function MapPage() {
       // Never override something the person has done since the page opened.
       if (cancelled || !point || startedAt !== locationRequest.current || !map.current) return;
       setLocation({ ...point, auto: true }); setConfirmed(true); setStart('location');
-      if (L.latLng(point.lat, point.lng).distanceTo(L.latLng(7.1904, 8.1345)) < 150000) map.current.setView([point.lat, point.lng], 13, { animate: false });
+      const distance = L.latLng(point.lat, point.lng).distanceTo(L.latLng(7.1904, 8.1345));
+      if (distance < 150000) map.current.setView([point.lat, point.lng], distance < 3000 ? 14 : 13, { animate: false });
     })();
     return () => { cancelled = true; };
   }, []);
@@ -267,7 +268,7 @@ export default function MapPage() {
     setMenu(false);
     locationRequest.current++; clearRoute(); setLocating(false); setLocation(null); setConfirmed(false); setPicking(false); pickReturn.current = false; closePlace();
     setStart('otukpo'); setEnd('apa'); setSelected(null); setList(false); setPlanning(false); setLocationMessage('Demo start: Otukpo town centre.');
-    map.current.setView([7.1904, 8.1345], 12);
+    map.current.setView([7.1904, 8.1345], 14);
   };
   const drawRoute = (result, from) => {
     routeLayer.current.clearLayers();
@@ -506,10 +507,6 @@ export default function MapPage() {
         {placeCard.address && <p className="place-address"><MapIcon name="pin" />{placeCard.address}</p>}
         {placeCard.view ? <>
           <p className="muted">{t('place.areaOnly')}</p>
-          <a className="area-directions" target="_blank" rel="noopener noreferrer"
-            href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent([placeCard.name, placeCard.address, 'Otukpo, Benue, Nigeria'].join(', '))}`}>
-            <MapIcon name="route" />{t('place.go')} · Google Maps ↗
-          </a>
           <div className="card-actions">
             <button onClick={() => { if (picking) closePlace(); else placePin(); }}><MapIcon name="pin" />{t('menu.pin')}</button>
             <button className="primary" onClick={useLocation} disabled={locating}><MapIcon name="location" />{t('place.gps')}</button>

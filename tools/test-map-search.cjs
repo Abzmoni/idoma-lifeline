@@ -9,12 +9,11 @@ async function check(page, query, name, area = false) {
   const label = page.locator('.search-focus span');
   await page.waitForFunction(text => document.querySelector('.search-focus span')?.textContent.includes(text), name);
   const panel = page.locator('.resource-details');
-  const action = area ? panel.locator('.area-directions') : panel.getByRole('button', {name:'Directions'});
+  const action = area ? panel.getByRole('button', {name:'Use my location'}) : panel.getByRole('button', {name:'Directions'});
   assert((await panel.locator('h2').innerText()).includes(name));
   if (area) {
-    const url = new URL(await action.getAttribute('href'));
-    assert.equal(url.host, 'www.google.com');
-    assert(url.searchParams.get('destination').includes(name));
+    assert.equal(await panel.locator('a[href]').count(), 0);
+    assert.equal(await panel.getByRole('button', {name:'Directions'}).count(), 0);
   }
   await page.waitForTimeout(150);
   const rect = await label.boundingBox(), card = await panel.boundingBox(), bar = await input.boundingBox();
@@ -39,6 +38,8 @@ async function check(page, query, name, area = false) {
     await page.route('**/api/**', route => route.fulfill({json:[]}));
     await page.goto(process.env.SEARCH_URL || 'http://127.0.0.1:5187/', {waitUntil:'domcontentloaded'});
     page.setDefaultTimeout(5000);
+    await page.locator('.gra-area-label').waitFor();
+    assert.equal(await page.locator('.gra-area-label').innerText(), 'GRA \u00b7 FUHSO / NVIT area');
     for (const [width,height] of [[360,720],[320,568],[640,360],[1366,768]]) {
       await page.setViewportSize({width,height});
       await check(page,'St. Anthony','St. Anthony');
