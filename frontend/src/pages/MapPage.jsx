@@ -56,7 +56,7 @@ export default function MapPage() {
   const typeName = id => t('type.' + id);
   const mapNode = useRef(null), map = useRef(null), markers = useRef(null), locationLayer = useRef(null), routeLayer = useRef(null);
   const locationRequest = useRef(0), routeRequest = useRef(0), prefetchedAt = useRef('');
-  const placeLayer = useRef(null), pickingRef = useRef(false), pickReturn = useRef(false), handlers = useRef({});
+  const pickingRef = useRef(false), pickReturn = useRef(false), handlers = useRef({});
   const [query, setQuery] = useState(''), [placeCard, setPlaceCard] = useState(null);
   // First visit: offer the guide (never force it on someone in a hurry). It stays one tap away in the header.
   const [guide, setGuide] = useState(false), [guidePrompt, setGuidePrompt] = useState(() => !guideSeen());
@@ -155,7 +155,6 @@ export default function MapPage() {
     L.control.scale({ position: 'bottomleft', imperial: false, maxWidth: 110 }).addTo(map.current);
     const labels = addPlaceLabels(map.current, place => handlers.current.pickPlace?.(place));
     markers.current = L.layerGroup().addTo(map.current);
-    placeLayer.current = L.layerGroup().addTo(map.current);
     locationLayer.current = L.layerGroup().addTo(map.current);
     routeLayer.current = L.layerGroup().addTo(map.current);
     const instance = map.current;
@@ -179,7 +178,7 @@ export default function MapPage() {
       const icon = L.divIcon({ className: 'resource-pin', html: `<span style="background:${color}">${iconMarkup(resource.type)}</span><i style="border-top-color:${color}"></i>`, iconSize: [36, 44], iconAnchor: [18, 44] });
       L.marker([resource.lat, resource.lng], { icon, title: `${label}: ${resource.name}` })
         // While choosing a start, tapping a pin puts the start there instead of opening its card.
-        .on('click', () => { if (pickingRef.current) { handlers.current.pinAt?.(resource.lat, resource.lng, resource.name); return; } setSelected(resource); setPlaceCard(null); setList(false); setPlanning(false); })
+        .on('click', () => { if (pickingRef.current) { handlers.current.pinAt?.(resource.lat, resource.lng, resource.name); return; } handlers.current.select(resource); })
         .addTo(markers.current);
     });
   }, [resources, filter, search, lang]);
@@ -337,7 +336,18 @@ export default function MapPage() {
     catch { setNotice(t('notice.syncFailed')); }
     finally { setSyncing(false); }
   };
-  const select = resource => { setSelected(resource); closePlace(); setQuery(''); setList(false); setPlanning(false); map.current.setView([resource.lat, resource.lng], 14); };
+  const [selectionVersion, setSelectionVersion] = useState(0);
+  const openResult = (place, resource) => {
+    setSelectionVersion(n => n + 1); // Repeat selections should recenter after a pan.
+    // A late GPS response must not pull the map away from a search result.
+    locationRequest.current++;
+    setLocating(false); setLocationMessage(''); setMenu(false);
+    setQuery(''); setList(false); setPlanning(false);
+    setPlaceCard(place); setSelected(resource);
+    if (picking) cancelPick();
+    if (routing) clearRoute();
+  };
+  const select = resource => openResult(null, resource);
 
   // Changing the start pin hides open cards only while you tap the map, then brings back what you were doing:
   // the journey panel reopens, and a route on screen is redrawn from the new start.
@@ -371,23 +381,51 @@ export default function MapPage() {
     setLocation(pin); setConfirmed(true); setStart('location');
     if (route?.destination) showRoute({ ...pin, label: youLabel(pin) }, route.destination, route.destinationKey);
   };
-  const closePlace = () => { setPlaceCard(null); placeLayer.current?.clearLayers(); };
-  const choosePlace = place => {
-    setPlaceCard(place); setSelected(null); setList(false); setPlanning(false); setQuery(''); setLocationMessage(''); setMenu(false);
-    placeLayer.current.clearLayers();
-    if (place.view) {
-      map.current.fitBounds(place.view, { paddingTopLeft: [0, 105], paddingBottomRight: isPhone() ? [0, 200] : [320, 0], maxZoom: 15, animate: false });
-      return;
-    }
-    L.circleMarker([place.lat, place.lng], { radius: 16, color: '#e8600c', weight: 3, fill: false, interactive: false }).addTo(placeLayer.current);
-    map.current.setView([place.lat, place.lng], Math.max(map.current.getZoom(), 14));
-  };
+  const closePlace = () => setPlaceCard(null);
+  const choosePlace = place => openResult(place, null);
+
+  // Measure the actual free space after the result card mounts. The on-screen
+  // keyboard, offline banner and translated copy can all change that space.
+  const result = placeCard || selected;
+  const resultName = result?.name, lat = result?.lat, lng = result?.lng, view = result?.view;
+  useEffect(() => {
+    if (!resultName) return;
+    const instance = map.current;
+    const surface = instance.getContainer();
+    const workspace = surface.parentElement;
+    const card = workspace.querySelector('.resource-details');
+    const controls = workspace.querySelector('.map-discovery');
+    const area = view && L.latLngBounds(view);
+    const point = area ? area.getCenter() : L.latLng(lat, lng);
+    const label = document.createElement('span');
+    label.textContent = area ? translate('place.approximate', { name: resultName }) : resultName;
+    const icon = L.divIcon({ className: 'search-focus' + (area ? ' area-focus' : ''), html: label, iconSize: [0, 0] });
+    const focus = L.marker(point, { icon, interactive: false, keyboard: false, pane: 'tooltipPane' }).addTo(instance);
+    const frame = () => {
+      instance.invalidateSize({ pan: false });
+      const bounds = surface.getBoundingClientRect(), panel = card.getBoundingClientRect();
+      const side = panel.width < bounds.width * 0.7;
+      const left = side ? panel.right - bounds.left : 0;
+      const top = controls.getBoundingClientRect().bottom - bounds.top;
+      const bottom = side ? bounds.height : panel.top - bounds.top;
+      const zoom = area ? 14 : Math.max(instance.getZoom(), 16);
+      const offset = L.point(left / 2, (top + bottom - bounds.height) / 2 + (area ? 0 : 20));
+      const center = instance.unproject(instance.project(point, zoom).subtract(offset), zoom);
+      instance.setView(center, zoom, { animate: false });
+    };
+    card.scrollTop = 0;
+    frame();
+    const observer = new ResizeObserver(frame);
+    [card, controls, surface].forEach(el => observer.observe(el));
+    return () => { observer.disconnect(); focus.remove(); };
+  }, [resultName, lat, lng, view, lang, selectionVersion]);
+
   const imHere = place => {
     pinAt(place.lat, place.lng, place.name);
     setLocationMessage(t('place.startSet', { name: place.name }));
   };
   useEffect(() => {
-    handlers.current = { pinAt, movePin, pickPlace: place => pickingRef.current ? pinAt(place.lat, place.lng, place.name) : choosePlace(place) };
+    handlers.current = { select, pinAt, movePin, pickPlace: place => pickingRef.current ? pinAt(place.lat, place.lng, place.name) : choosePlace(place) };
   });
   // "2.1 km north-east of Okete": a name people can ask for, instead of coordinates.
   const nearText = (point, options) => {
@@ -431,9 +469,9 @@ export default function MapPage() {
       {pending > 0 && <button onClick={sync} disabled={offline || syncing}>{t(syncing ? 'menu.syncing' : 'menu.sync')}</button>}
       {queueError && <span role="alert">{t('strip.queueError', { error: queueError })}</span>}
     </div>}
-    <main className="map-workspace">
+    <main className={result ? "map-workspace showing-result" : "map-workspace"}>
       <div ref={mapNode} className="map-surface" aria-label="Emergency resources map" />
-      <section className="map-discovery" aria-label="Find resources">
+      <section className={query ? "map-discovery searching" : "map-discovery"} aria-label="Find resources">
         <h1 className="sr-only">{t('find.heading')}</h1>
         <div className="place-search" role="search">
           <MapIcon name="search" />
@@ -468,6 +506,10 @@ export default function MapPage() {
         {placeCard.address && <p className="place-address"><MapIcon name="pin" />{placeCard.address}</p>}
         {placeCard.view ? <>
           <p className="muted">{t('place.areaOnly')}</p>
+          <a className="area-directions" target="_blank" rel="noopener noreferrer"
+            href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent([placeCard.name, placeCard.address, 'Otukpo, Benue, Nigeria'].join(', '))}`}>
+            <MapIcon name="route" />{t('place.go')} · Google Maps ↗
+          </a>
           <div className="card-actions">
             <button onClick={() => { if (picking) closePlace(); else placePin(); }}><MapIcon name="pin" />{t('menu.pin')}</button>
             <button className="primary" onClick={useLocation} disabled={locating}><MapIcon name="location" />{t('place.gps')}</button>
@@ -481,7 +523,7 @@ export default function MapPage() {
       {list && <section className="map-panel resource-list"><div className="panel-heading"><h2>{t('list.heading')}</h2><button onClick={() => setList(false)}>{t('close')}</button></div><label>{t('list.search')}<input type="text" value={search} onChange={e => setSearch(e.target.value)} placeholder={t('list.placeholder')} /></label><p className="muted">{t('list.distances', { origin: origin?.label || t('list.yourPin') })}</p>{visible.length === 0 && <p>{t(offline ? 'list.noneOffline' : 'list.none')}</p>}{visible.map(r => <button className="resource-row" key={r.id} onClick={() => select(r)}><strong>{r.name}</strong><span>{typeName(r.type)} · {origin ? `${distanceKm(origin, r).toFixed(1)} km` : t('list.noDistance')}</span><small>{r.directory ? t('details.directory') : <>{isStale(r.verified_at) && <em className="stale-badge">{t('fresh.stale')}</em>}{t('list.verified', { date: dateLabel(r.verified_at) })}</>}</small><Availability resource={r} compact /></button>)}</section>}
       {planning && <section className="map-panel route-panel"><div className="panel-heading"><h2>Plan your journey</h2><button onClick={() => setPlanning(false)}>Close</button></div><p className="muted">Choose where you are and where you need to go.</p><div className="route-location-actions"><button aria-label="Find route starting location" onClick={useLocation} disabled={locating}>Use my location</button><button onClick={placePin}>Place a pin</button><button onClick={openCoordinates}>Enter coordinates</button></div><label>Starting point<select value={start} onChange={e => { setStart(e.target.value); clearRoute(); }}>{confirmed && location && <option value="location">{location.manual ? 'Your chosen pin' : 'Your location'}</option>}{Object.entries(LANDMARKS).map(([id, p]) => <option key={id} value={id}>{p.label}</option>)}</select></label><label>Destination<select value={end} onChange={e => { setEnd(e.target.value); clearRoute(); }}><optgroup label="Landmarks">{Object.entries(LANDMARKS).map(([id, p]) => <option key={id} value={id}>{p.label}</option>)}</optgroup><optgroup label="Resources">{resources.filter(r => r.type !== 'hazard').map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</optgroup></select></label><button className="primary" disabled={routing} onClick={calculate}>{routing ? t('route.finding') : 'Show the way'}</button>{routeError && <p className="warning" role="alert">{routeError}</p>}</section>}
       {routing && !planning && <div className="map-toast" role="status">{t('route.finding')}</div>}
-      {route && <aside className={`route-result ${route.remaining ? 'danger' : ''} ${routeOpen ? 'open' : 'folded'}`} role="status">
+      {route && !result && <aside className={`route-result ${route.remaining ? 'danger' : ''} ${routeOpen ? 'open' : 'folded'}`} role="status">
         <div className="route-head"><span className="pin-tile route-tile" aria-hidden="true">{route.kind === 'straight' ? <span className="route-arrow" style={{ transform: `rotate(${route.bearing}deg)` }}>↑</span> : <MapIcon name={route.remaining ? 'hazard' : 'route'} />}</span>
           <button className="route-summary" aria-expanded={routeOpen} aria-label={t(routeOpen ? 'route.less' : 'route.more')} onClick={() => setRouteOpen(!routeOpen)}><strong>{t('route.' + route.kind, { km: route.distance.toFixed(1), dir: t('dir.' + compassPoint(route.bearing || 0)) })}</strong><span className="route-walk">{t(route.kind === 'straight' ? 'route.bearingOnly' : 'route.drivingProfile')}</span></button>
           <button className="route-fold" aria-hidden="true" tabIndex={-1} onClick={() => setRouteOpen(!routeOpen)}><MapIcon name="chevron" /></button>
